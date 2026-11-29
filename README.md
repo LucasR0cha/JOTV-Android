@@ -17,7 +17,7 @@ O catálogo vem do TMDB, em português. Os vídeos vêm dos addons e dos plugins
 [![Baixar para Samsung Tizen](https://img.shields.io/badge/Samsung%20Tizen-baixar%20o%20WGT-1428A0?style=for-the-badge&logo=samsung&logoColor=white)](../../releases/latest)
 [![Baixar para Windows](https://img.shields.io/badge/Windows-baixar%20o%20instalador-0078D4?style=for-the-badge&logo=windows&logoColor=white)](../../releases/latest)
 [![Baixar para Linux](https://img.shields.io/badge/Linux-x64%20e%20ARM64-FCC624?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.4)
-[![Baixar para Roku](https://img.shields.io/badge/Roku-baixar%20o%20ZIP-6C3C97?style=for-the-badge&logo=roku&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.6)
+[![Baixar para Roku](https://img.shields.io/badge/Roku-baixar%20o%20ZIP-6C3C97?style=for-the-badge&logo=roku&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.7)
 
 [Novidades](#novidades) · [Na TV](#na-tv) · [No celular](#no-celular) · [No Windows](#no-windows) · [No Linux](#no-linux) · [No Roku](#no-roku) · [Tudo o que o app faz](#tudo-o-que-o-app-faz) · [Instalação](#instalação) · [Para desenvolvedores](#para-desenvolvedores)
 
@@ -39,13 +39,19 @@ O JOTV não hospeda nem distribui vídeo nenhum. Leia o [aviso legal](#aviso-leg
 
 ## Novidades
 
+### Roku 1.0.7
+
+A abertura do canal no Roku ficou mais segura. Se uma etapa da abertura falhar, aparece uma tela com a etapa, a versão, o modelo da Roku e o erro, em vez de a TV ficar parada na logo. A Início avisa em até uns 15 segundos quando o catálogo não responde.
+
+[Baixar o Roku 1.0.7](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.7)
+
 ### JOTV 1.0.26
 
 O Calendário chega à TV do Android, no menu logo depois de Minha Lista, com Semana, Mês, filtros e itens ocultos pelo controle.
 O botão Adicionar ao calendário do detalhe só aparece para título que ainda vai lançar, em todas as versões.
 A tela de Plugins foi refeita na LG, no Windows e no Linux, com interruptor e botão Testar em cada provedor e o resultado do teste na própria linha. No Windows e no Linux 0.2.4 a loja, os catálogos e as janelas longas voltaram a rolar com o mouse.
 
-[Android, LG, Samsung e Windows](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.26) · [Linux x64 e ARM64](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.4) · [Roku](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.6)
+[Android, LG, Samsung e Windows](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.26) · [Linux x64 e ARM64](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.4) · [Roku](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.7)
 
 ### JOTV 1.0.25
 
@@ -86,7 +92,7 @@ de piscar, com uma grade larga e rolagem infinita. O Melhorar imagem agora tamb�
 
 O Windows 0.2.17 e o Linux 0.2.2 levam a interface nova, com tudo o que está acima. O Roku 1.0.4 ganha o pôster personalizado.
 
-[Baixar a v1.0.26](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.26) (Android, LG, Samsung e Windows), [baixar o Linux 0.2.4](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.4) e [baixar o Roku 1.0.6](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.6).
+[Baixar a v1.0.26](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.26) (Android, LG, Samsung e Windows), [baixar o Linux 0.2.4](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.4) e [baixar o Roku 1.0.7](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.7).
 
 ### Perfis independentes
 
@@ -635,7 +641,7 @@ Chromecast. Para torrent use um addon com debrid. A versão 1.0.5 inclui o Calen
 ## Instalação
 
 Todos os arquivos ficam na página de **[Releases](../../releases)**. Não precisa compilar nada.
-O Android, a LG, a Samsung e o Windows estão na [release v1.0.26](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.26). O Linux e o Roku têm cada um a sua release, a [linux-v0.2.4](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.4) e a [roku-v1.0.6](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.6).
+O Android, a LG, a Samsung e o Windows estão na [release v1.0.26](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.26). O Linux e o Roku têm cada um a sua release, a [linux-v0.2.4](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.4) e a [roku-v1.0.7](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.7).
 
 | Aparelho | Arquivo | Precisa de |
 |---|---|---|
@@ -763,7 +769,7 @@ As versões Linux têm numeração independente das outras plataformas.
 <summary><b>Roku</b></summary>
 
 1. Na TV, ligue o modo desenvolvedor. Aperte no controle Início três vezes, Cima duas, Direita, Esquerda, Direita, Esquerda, Direita. Anote o endereço IP, crie uma senha e confirme.
-2. Baixe o `JOTV-Roku-v1.0.6.zip` da [release do Roku](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.6).
+2. Baixe o `JOTV-Roku-v1.0.7.zip` da [release do Roku](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.7).
 3. Abra `http://` seguido do IP da TV no navegador do computador, entre com o usuário `rokudev` e a senha criada, escolha o zip e instale.
 
 O canal fica na lista de aplicativos como JOTV. O modo desenvolvedor mantém o canal até a TV ser reiniciada com a opção desligada.
