@@ -84,7 +84,8 @@ class PluginEngine @Inject constructor(@ApplicationContext private val context: 
                 tasks[id] = task
                 web.evaluateJavascript("JotvPluginHost.run(${JSONObject.quote(id)},$input)", null)
             }
-            withTimeout(input.optLong("timeout", 45_000).coerceIn(1000, 120_000) + 15_000) { task.result.await() }
+            // O motor estica o prazo até 3 vezes em aparelho lento ou ocupado, então a guarda de fora espera mais que isso.
+            withTimeout(input.optLong("timeout", 45_000).coerceIn(1000, 120_000) * 3 + 15_000) { task.result.await() }
         } finally {
             task.network.cancel()
             withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main.immediate) {
@@ -113,7 +114,7 @@ class PluginEngine @Inject constructor(@ApplicationContext private val context: 
                         val request = data.optJSONObject("request") ?: return@launch
                         val requestId = data.optString("id").take(20)
                         val reply = try { JSONObject().put("type", "response").put("id", requestId).put("value", task.network.fetch(request)) }
-                            catch (_: Exception) { JSONObject().put("type", "response").put("id", requestId).put("error", true) }
+                            catch (e: Exception) { JSONObject().put("type", "response").put("id", requestId).put("error", PluginNetwork.reason(e)) }
                         if (tasks[id] !== task) return@launch
                         val text = reply.toString()
                         text.chunked(48 * 1024).forEachIndexed { index, part ->

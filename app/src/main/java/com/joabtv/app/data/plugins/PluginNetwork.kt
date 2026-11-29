@@ -18,6 +18,18 @@ import org.json.JSONObject
 
 @Singleton
 class PluginNetwork @Inject constructor() {
+    companion object {
+        /** Motivo da falha de rede em português, para a tela de Plugins dizer se foi o site, o certificado ou a rede. */
+        fun reason(error: Throwable): String = when (error) {
+            is java.net.UnknownHostException -> if (error.message.orEmpty().contains("não permitido")) "Endereço de rede não permitido." else "Domínio não encontrado."
+            is java.io.InterruptedIOException -> "O site demorou para responder."
+            is javax.net.ssl.SSLException -> "Conexão segura recusada (certificado ou protocolo)."
+            is java.net.ConnectException -> "Conexão recusada pelo site."
+            is IllegalStateException, is IllegalArgumentException -> error.message?.takeIf { it.isNotBlank() }?.let { it.trimEnd('.') + "." } ?: "A rede do plugin não respondeu."
+            else -> "A rede do plugin não respondeu."
+        }
+    }
+
     private val client = OkHttpClient.Builder().dns(object : okhttp3.Dns {
         override fun lookup(hostname: String): List<java.net.InetAddress> = AppDns.cloudflare.lookup(hostname).filter { address ->
             address is Inet4Address && PluginContract.publicUrl("http://${address.hostAddress}/").isNotBlank()
@@ -62,8 +74,11 @@ class PluginNetwork @Inject constructor() {
                                 while (true) { val count = input.read(buffer); if (count < 0) break; check(output.size() + count <= maxBytes) { "Resposta do plugin muito grande" }; output.write(buffer, 0, count) }
                             }
                             val resultHeaders = JSONObject()
+                            // Set-Cookie vai numa lista à parte. Os provedores guardam e reenviam cookie à mão, e o cabeçalho único junta valores com vírgula.
+                            val cookies = org.json.JSONArray()
+                            response.headers.values("Set-Cookie").take(32).forEach { cookies.put(it.take(4096)) }
                             response.headers.names().filterNot { it.equals("set-cookie", true) }.take(80).forEach { resultHeaders.put(it.lowercase(), response.header(it).orEmpty().take(8192)) }
-                            return@withContext JSONObject().put("status", response.code).put("url", response.request.url.toString()).put("headers", resultHeaders).put("bodyBase64", Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP))
+                            return@withContext JSONObject().put("status", response.code).put("url", response.request.url.toString()).put("headers", resultHeaders).put("setCookie", cookies).put("bodyBase64", Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP))
                         }
                     }
                 } finally { calls.remove(call) }

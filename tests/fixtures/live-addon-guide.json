@@ -1,0 +1,99 @@
+{
+  "nota": "Formatos de programação e de imagem que os addons de TV mandam no meta. Lido pelo teste da web (tests/live-guide-detection.test.cjs) e pelo do Android (LiveAddonGuideTest), que precisam dar o mesmo resultado. Horário em start e stop é de relógio local (HH:mm, com +1 quando passa da meia-noite). startIso e stopIso valem para horário absoluto.",
+  "nowLocal": "2026-11-28T09:30",
+  "programas": [
+    {
+      "nome": "Addon IPTV com guia (NOW e UPCOMING na descrição)",
+      "meta": { "description": "📺 CHANNEL: Globo SP\n\n📡 NOW: Bom Dia SP (08:00-09:45)\n\nTelejornal matinal com as notícias da cidade.\n\n📅 UPCOMING:\n09:45 - Mais Você\n11:30 - SP1\n" },
+      "esperado": [
+        { "titulo": "Bom Dia SP", "inicio": "08:00", "fim": "09:45", "resumo": "Telejornal matinal com as notícias da cidade." },
+        { "titulo": "Mais Você", "inicio": "09:45", "fim": "11:30" },
+        { "titulo": "SP1", "inicio": "11:30", "fim": "12:30", "chute": true }
+      ]
+    },
+    {
+      "nome": "Guia só com o programa do ar (Now no catálogo)",
+      "meta": { "description": "📡 Now: Jornal da Band\nNotícias do dia" },
+      "esperado": [ { "titulo": "Jornal da Band", "inicio": "09:30", "fim": "10:00", "chute": true } ]
+    },
+    {
+      "nome": "Now e Next sem horário legível (xtremio)",
+      "meta": { "description": "Now: Jornal Hoje\nFri, 28 Nov 2026 09:00:00 BRT - Notícias\n\nNext: Praça TV\nFri, 28 Nov 2026 10:30:00 BRT - Variedades" },
+      "esperado": [
+        { "titulo": "Jornal Hoje", "inicio": "09:30", "fim": "10:00", "chute": true },
+        { "titulo": "Praça TV", "inicio": "10:00", "fim": "10:30", "chute": true }
+      ]
+    },
+    {
+      "nome": "Next com horário",
+      "meta": { "description": "Agora: Telecurso\nA seguir (11:00): Cine Brasil" },
+      "esperado": [
+        { "titulo": "Telecurso", "inicio": "09:30", "fim": "10:00", "chute": true },
+        { "titulo": "Cine Brasil", "inicio": "11:00", "fim": "11:30", "chute": true }
+      ]
+    },
+    {
+      "nome": "Faixa horária do Fenix TV continua valendo",
+      "meta": { "description": "🔴 AGORA (09:00 – 10:00): Programa atual\nResumo do programa\n⏭️ 10:00 – 11:00 · Próximo programa" },
+      "esperado": [
+        { "titulo": "Programa atual", "inicio": "09:00", "fim": "10:00" },
+        { "titulo": "Próximo programa", "inicio": "10:00", "fim": "11:00" }
+      ]
+    },
+    {
+      "nome": "Guia nativo do Stremio, startTime e endTime",
+      "nowIso": "2026-11-28T12:30:00.000Z",
+      "meta": { "videos": [
+        { "id": "a:epg:1", "title": "Programa A", "released": "2026-11-28T12:00:00.000Z", "startTime": "2026-11-28T12:00:00.000Z", "endTime": "2026-11-28T13:00:00.000Z", "runtime": "60 min", "overview": "Resumo A" },
+        { "id": "a:epg:2", "title": "Programa B", "released": "2026-11-28T13:00:00.000Z", "startTime": "2026-11-28T13:00:00.000Z", "endTime": "2026-11-28T14:15:00.000Z", "runtime": "75 min" }
+      ] },
+      "esperado": [
+        { "titulo": "Programa A", "inicioIso": "2026-11-28T12:00:00.000Z", "fimIso": "2026-11-28T13:00:00.000Z", "resumo": "Resumo A" },
+        { "titulo": "Programa B", "inicioIso": "2026-11-28T13:00:00.000Z", "fimIso": "2026-11-28T14:15:00.000Z" }
+      ]
+    },
+    {
+      "nome": "Vídeo agendado só com released, o fim vem do runtime ou do seguinte",
+      "nowIso": "2026-11-28T12:30:00.000Z",
+      "meta": { "videos": [
+        { "title": "Programa C", "released": "2026-11-28T14:30:00.000Z" },
+        { "title": "Programa A", "released": "2026-11-28T12:00:00.000Z", "runtime": "45 min" },
+        { "title": "Programa B", "released": "2026-11-28T13:00:00.000Z" }
+      ] },
+      "esperado": [
+        { "titulo": "Programa A", "inicioIso": "2026-11-28T12:00:00.000Z", "fimIso": "2026-11-28T12:45:00.000Z" },
+        { "titulo": "Programa B", "inicioIso": "2026-11-28T13:00:00.000Z", "fimIso": "2026-11-28T14:30:00.000Z" },
+        { "titulo": "Programa C", "inicioIso": "2026-11-28T14:30:00.000Z", "fimIso": "2026-11-28T15:30:00.000Z", "chute": true }
+      ]
+    },
+    {
+      "nome": "Episódios com released antigo não são programação",
+      "nowIso": "2026-11-28T12:30:00.000Z",
+      "meta": { "description": "Série de drama.", "videos": [
+        { "title": "Episódio 1", "released": "2019-05-01T00:00:00.000Z" },
+        { "title": "Episódio 2", "released": "2019-05-08T00:00:00.000Z" }
+      ] },
+      "esperado": []
+    },
+    {
+      "nome": "Descrição comum não vira programa",
+      "meta": { "description": "Canal de notícias 24 horas. Agora: tudo sobre política e economia. Transmissão em HD." },
+      "esperado": []
+    },
+    {
+      "nome": "Evento com um horário só não vira programa",
+      "meta": { "description": "⏰• EM BREVE ⏰12:00:\n📆 28/11- Leeds United x Coventry City - 📡 Formato: HLS (.m3u8)" },
+      "esperado": []
+    }
+  ],
+  "imagens": [
+    { "nome": "logo", "meta": { "logo": "https://img.test/globo.png", "poster": "https://img.test/p.png" }, "esperado": "https://img.test/globo.png" },
+    { "nome": "só poster, como o addon M3U faz", "meta": { "poster": "https://img.test/p.png", "posterShape": "square" }, "esperado": "https://img.test/p.png" },
+    { "nome": "endereço sem protocolo", "meta": { "poster": "//cdn.test/l.png" }, "esperado": "https://cdn.test/l.png" },
+    { "nome": "imagem de preencher lugar fica de fora e o fundo vale", "meta": { "poster": "https://placehold.co/250x375/222/fff?text=Canal", "background": "https://img.test/bg.jpg" }, "esperado": "https://img.test/bg.jpg" },
+    { "nome": "papel de parede do Stremio não é logo", "meta": { "background": "https://www.stremio.com/website/wallpapers/stremio-wallpaper-5.jpg" }, "esperado": "" },
+    { "nome": "miniatura do primeiro vídeo", "meta": { "videos": [ { "thumbnail": "https://img.test/t.jpg" } ] }, "esperado": "https://img.test/t.jpg" },
+    { "nome": "protocolo que não é de imagem na web", "meta": { "logo": "ftp://img.test/a.png", "icon": "data:image/png;base64,AAAA" }, "esperado": "" },
+    { "nome": "vazio", "meta": {}, "esperado": "" }
+  ]
+}

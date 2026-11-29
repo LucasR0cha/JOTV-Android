@@ -13,6 +13,20 @@ class PluginContractTest {
     @Test fun rejectsLocalAndPrivilegedAddresses() {
         listOf("http://127.0.0.1/", "http://10.1.2.3/", "http://localhost/", "http://[::1]/", "file:///etc/passwd", "https://user:pass@example.org/").forEach { assertEquals(it, "", PluginContract.publicUrl(it)) }
     }
+    @Test fun acceptsHostnamesThatStartWithADigit() {
+        // Sites como 123movies e 1337x começam com número e são endereços públicos, só IP de verdade passa pela lista de faixas privadas.
+        listOf("https://123movies.example/", "https://4k.example.org/x", "https://1337x.to/", "https://8.8.8.8/", "https://1.2.3.4.example.com/").forEach { assertEquals(it, PluginContract.publicUrl(it)) }
+        listOf("http://169.254.169.254/", "http://192.168.0.5/", "http://172.16.0.1/", "http://100.64.0.1/", "http://0.0.0.0/").forEach { assertEquals(it, "", PluginContract.publicUrl(it)) }
+    }
+    @Test fun explainsNetworkFailuresInPortuguese() {
+        assertEquals("Domínio não encontrado.", PluginNetwork.reason(java.net.UnknownHostException("site.example")))
+        assertEquals("Endereço de rede não permitido.", PluginNetwork.reason(java.net.UnknownHostException("Endereço de rede não permitido")))
+        assertEquals("O site demorou para responder.", PluginNetwork.reason(java.net.SocketTimeoutException("timeout")))
+        assertEquals("Conexão segura recusada (certificado ou protocolo).", PluginNetwork.reason(javax.net.ssl.SSLHandshakeException("falha")))
+        assertEquals("Conexão recusada pelo site.", PluginNetwork.reason(java.net.ConnectException("recusada")))
+        assertEquals("Pedido cancelado.", PluginNetwork.reason(IllegalStateException("Pedido cancelado")))
+        assertEquals("A rede do plugin não respondeu.", PluginNetwork.reason(RuntimeException("qualquer coisa")))
+    }
     @Test fun parsesRepositoryAndKeepsTvSeparateFromLiveChannels() {
         val repo = PluginContract.parseRepository("""{"name":"Teste","scrapers":[{"id":"anime","filename":"providers/anime.js","supportedTypes":["tv"],"version":"2"}]}""", "https://plugins.example/main/manifest.json")
         assertEquals("https://plugins.example/main/providers/anime.js", repo.providers.single().url)

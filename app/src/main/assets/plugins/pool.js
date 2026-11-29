@@ -24,11 +24,20 @@
         var data = event.data || {}, job = slot.jobs[data.job]; if (!job || job.done) return;
         if (data.type === 'fetch') Promise.resolve().then(function () { return job.host.fetch(data.request || {}, data.id); }).then(function (value) {
           if (!job.done) worker.postMessage({ type: 'response', job: job.id, id: data.id, value: value });
-        }, function () { if (!job.done) worker.postMessage({ type: 'response', job: job.id, id: data.id, error: true }); });
+        }, function (failure) { if (!job.done) worker.postMessage({ type: 'response', job: job.id, id: data.id, error: true, reason: String(failure && failure.message || failure || '').slice(0, 120) }); });
         else if (data.type === 'result') finish(job, null, data.value);
         else if (data.type === 'error') { var error = new Error(String(data.error || 'O plugin falhou.').slice(0, 240)); if (data.cancelled) error.code = 'PLUGIN_CANCELLED'; finish(job, error); }
       };
       return slot;
+    }
+    // Prazo vencido num provedor. Se ele está sozinho no Worker, o Worker é encerrado de vez. Se tem vizinhos, só ele cai e recebe o
+    // cancelamento, porque encerrar o Worker derrubava todos os outros provedores que estavam rodando nele, todos com a mesma mensagem.
+    function expire(job) {
+      if (job.done) return;
+      var slot = job.slot, error = new Error('O plugin excedeu o tempo de execução.');
+      if (slot.count <= 1) { close(slot, error); return; }
+      try { slot.worker.postMessage({ type: 'cancel', job: job.id }); } catch (e) {}
+      finish(job, error);
     }
     function run(input, host) {
       var job, promise = new Promise(function (resolve, reject) {
@@ -40,7 +49,8 @@
         var id = String(++next);
         job = { id: id, slot: slot, host: host, resolve: resolve, reject: reject, done: false };
         slot.jobs[id] = job; slot.count++;
-        job.timer = setTimeout(function () { close(slot, new Error('O plugin excedeu o tempo de execução.')); }, Math.max(1000, Math.min(120000, Number(input.timeout) || 45000)) + 10000);
+        // O motor estica o prazo até 3 vezes em aparelho lento ou ocupado, então a guarda do pool espera mais que isso.
+        job.timer = setTimeout(function () { expire(job); }, Math.min(260000, Math.max(1000, Math.min(120000, Number(input.timeout) || 45000)) * (options.stretch || 3) + (options.grace == null ? 15000 : options.grace)));
         slot.worker.postMessage({ type: 'run', job: id, input: input });
       });
       promise.cancel = function () { if (job && !job.done) { job.slot.worker.postMessage({ type: 'cancel', job: job.id }); finish(job, cancelled()); } };

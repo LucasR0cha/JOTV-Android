@@ -5,7 +5,7 @@ self.onmessage = function (event) {
   var message = event.data || {};
   if (message.type === 'response') {
     var waiter = requests[message.id];
-    if (waiter && waiter.job === message.job) { delete requests[message.id]; if (message.error) waiter.reject(new Error('A rede do plugin não respondeu.')); else waiter.resolve(message.value); }
+    if (waiter && waiter.job === message.job) { delete requests[message.id]; if (message.error) waiter.reject(new Error(typeof message.reason === 'string' && message.reason ? message.reason : 'A rede do plugin não respondeu.')); else waiter.resolve(message.value); }
     return;
   }
   if (message.type === 'cancel') { var pending = jobs[message.job]; if (pending) { pending.cancelled = true; if (pending.cancel) pending.cancel(); } return; }

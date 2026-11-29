@@ -12,12 +12,19 @@
     if (typeof value !== 'string' || value.length > 8192 || /[\s\x00-\x1f]/.test(value)) return '';
     var m = /^https?:\/\/([^/?#]+)(?:[/?#]|$)/i.exec(value);
     if (!m || /@/.test(m[1])) return '';
-    var host = m[1].replace(/:\d+$/, '').toLowerCase().replace(/\.$/, '');
-    if (!host || /[:\[\]\\]/.test(host) || /(^localhost$|\.localhost$|\.local$|\.internal$)/.test(host)) return '';
-    if (/^(0x[\da-f]+|\d+)$/i.test(host)) return '';
-    if (/^\d+\./.test(host)) {
+    var raw = m[1].replace(/:\d+$/, '').replace(/\.$/, '');
+    // Só letras, números, ponto, hífen e sublinhado. O navegador decodifica %31, troca ponto ideográfico e tira hífen suave antes de
+    // decidir se o nome é um endereço IP (127.0.0.%31 vira 127.0.0.1), e esta regra lê o texto cru. Fora disso é recusado, e nome
+    // de site com acento entra pela forma xn-- (punycode).
+    if (!raw || !/^[A-Za-z0-9._-]+$/.test(raw)) return '';
+    var host = raw.toLowerCase();
+    if (/(^localhost$|\.localhost$|\.local$|\.internal$)/.test(host)) return '';
+    // Nome de site pode começar com número (112234152.xyz, 1.exemplo.workers.dev). Só é endereço IP quando o último trecho também é
+    // número, decimal ou 0x, que é a regra de URL do navegador. Forma curta (127.1), hexadecimal, octal e inteiro único são recusados.
+    if (/(?:^|\.)(?:0x[\da-f]*|\d+)$/i.test(host)) {
+      if (!/^(?:0|[1-9]\d{0,2})(?:\.(?:0|[1-9]\d{0,2})){3}$/.test(host)) return '';
       var p = host.split('.').map(Number);
-      if (p.length !== 4 || p.some(function (x) { return x < 0 || x > 255 || Math.floor(x) !== x; })) return '';
+      if (p.some(function (x) { return x > 255; })) return '';
       if (p[0] === 0 || p[0] === 10 || p[0] === 127 || p[0] >= 224 ||
           (p[0] === 169 && p[1] === 254) || (p[0] === 172 && p[1] >= 16 && p[1] <= 31) ||
           (p[0] === 192 && (p[1] === 168 || p[1] === 0 || p[1] === 2)) ||
