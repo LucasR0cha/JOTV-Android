@@ -24,12 +24,16 @@ enum class ImportPart(
     PLUGINS("plugins", "Plugins", "Repositórios de plugins", "plugins", "os plugins", true, "Plugins não vieram"),
     LIBRARY("library", "Minha Lista e progresso", "Minha Lista e o que você estava assistindo", "Minha Lista", "a Minha Lista", false, "Minha Lista não veio"),
     COLLECTIONS("collections", "Coleções", "Coleções", "coleções", "as coleções", true, "Coleções não vieram"),
-    DEBRID("debrid", "Chaves de debrid", "Chaves de debrid", "chaves de debrid", "o debrid", false, "Debrid não veio");
+    DEBRID("debrid", "Chaves de debrid", "Chaves de debrid", "chaves de debrid", "o debrid", false, "Debrid não veio"),
+    // As duas rodam depois dos addons e das coleções, que é com o que a Início da Nuvio casa.
+    HOME("home", "Início da Nuvio", "Início da Nuvio (ordem, nomes e fileiras escondidas)", "a Início", "a Início", false, "Início não veio"),
+    POSTERS("posters", "Pôsteres e cartões", "Pôsteres e cartões (modelo, telas e estilo)", "pôsteres e cartões", "os pôsteres", true, "Pôsteres não vieram");
 
     /** Categorias do perfil que esta parte grava. Destino vinculado nelas deixa de usar (vira cópia) antes de receber. */
     val writes: List<com.joabtv.app.data.local.ProfileCategory>
         get() = when (this) {
-            PROFILE, LIBRARY -> emptyList()
+            PROFILE, LIBRARY, POSTERS -> emptyList()
+            HOME -> listOf(com.joabtv.app.data.local.ProfileCategory.CATALOG)
             ADDONS -> listOf(com.joabtv.app.data.local.ProfileCategory.ADDONS)
             // Repositório no formato Stremio entra como addon.
             PLUGINS -> listOf(com.joabtv.app.data.local.ProfileCategory.PLUGINS, com.joabtv.app.data.local.ProfileCategory.ADDONS)
@@ -54,7 +58,7 @@ enum class Account(
     val hint: String,
     val parts: List<ImportPart>,
 ) {
-    NUVIO("nuvio", "Nuvio", "N", "nuvio.tv/link", "Traz nome, foto, addons, plugins, Minha Lista, progresso, coleções e debrid", ImportPart.entries),
+    NUVIO("nuvio", "Nuvio", "N", "nuvio.tv/link", "Traz nome, foto, addons, plugins, Minha Lista, progresso, coleções, debrid, Início e pôsteres. Quem monta a Início no BingeCat (ou em outro app que grava na Nuvio) vê o resultado aqui ao entrar na mesma conta", ImportPart.entries),
     STREMIO("stremio", "Stremio", "S", "link.stremio.com", "Traz addons, Minha Lista e progresso", listOf(ImportPart.ADDONS, ImportPart.LIBRARY));
 
     companion object {
@@ -84,6 +88,10 @@ data class PartRecord(
     /** Debrid conectado, "Real-Debrid, TorBox". Vazio quando a conta não tem chave. */
     val label: String = "",
     val why: String = "",
+    /** Hash do que a Início ou os pôsteres da Nuvio aplicaram. Só reaplica quando a conta muda. */
+    val hash: String = "",
+    /** Ids das coleções que vieram da conta, separados por vírgula. Só essas saem quando somem da conta. */
+    val ids: String = "",
 )
 
 /** Último registro de uma conta neste perfil. [profile] é o perfil do Nuvio de onde veio. */
@@ -152,7 +160,7 @@ data class ImportLog(val entries: Map<String, ImportEntry> = emptyMap(), val pic
             ok = o.optBoolean("ok"), at = o.optLong("at"), n = o.optInt("n"), skip = o.optInt("skip"),
             failed = o.optInt("failed"), unusable = o.optInt("unusable"), rows = o.optInt("rows"), rowsOn = o.optInt("rowsOn"),
             list = o.optInt("list"), progress = o.optInt("progress"), nomatch = o.optInt("nomatch"),
-            label = o.optString("label"), why = o.optString("why"),
+            label = o.optString("label"), why = o.optString("why"), hash = o.optString("hash"), ids = o.optString("ids"),
         )
     }
 }
@@ -171,5 +179,7 @@ private fun PartRecord.toJson(): JSONObject {
     if (nomatch != 0) o.put("nomatch", nomatch)
     if (label.isNotEmpty()) o.put("label", label)
     if (why.isNotEmpty()) o.put("why", why)
+    if (hash.isNotEmpty()) o.put("hash", hash)
+    if (ids.isNotEmpty()) o.put("ids", ids)
     return o
 }

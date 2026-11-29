@@ -15,7 +15,9 @@ import com.joabtv.app.data.local.playbackCompleted
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withPermit
 import javax.inject.Inject
 
 /**
@@ -30,7 +32,48 @@ class MinhaListaViewModel @Inject constructor(
     private val library: LibraryRepository,
     private val trakt: com.joabtv.app.data.remote.TraktService,
     private val continueArt: com.joabtv.app.data.repository.ContinueArtworkRepository,
+    private val prefs: com.joabtv.app.data.local.PlatformPrefs,
+    private val trackers: com.joabtv.app.data.remote.MultiTrackerService,
+    private val tmdb: com.joabtv.app.data.remote.TmdbApiService,
 ) : ViewModel() {
+
+    private fun key(type: String, id: Int) = "$type:$id"
+
+    /** Capas dos títulos da biblioteca do Simkl, buscadas no TMDB quando a pessoa abre um status. Só em memória. */
+    private val posters = kotlinx.coroutines.flow.MutableStateFlow<Map<String, String>>(emptyMap())
+    private val posterGate = kotlinx.coroutines.sync.Semaphore(6)
+
+    /**
+     * Biblioteca do Simkl do perfil com o status de cada título (o status vem primeiro no par), no formato da Minha Lista para a
+     * tela reaproveitar os cartões. Vazia sem a conta do Simkl conectada.
+     */
+    val simklLibrary: StateFlow<List<Pair<String, WatchlistEntity>>> =
+        kotlinx.coroutines.flow.combine(prefs.simklLibraryFlow, prefs.profileId, posters) { json, _, art ->
+            if (trackers.savedToken(com.joabtv.app.data.remote.TrackerProvider.SIMKL).isBlank()) emptyList()
+            else com.joabtv.app.data.remote.SimklLibrary.decode(json).map { e ->
+                val type = if (e.series) "SERIES" else "MOVIE"
+                e.status to WatchlistEntity(tmdbId = e.tmdbId, type = type, title = e.title, posterUrl = art[key(type, e.tmdbId)].orEmpty(), year = e.year)
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Busca no TMDB a capa dos títulos do status que ainda não têm, seis por vez, até 150 por abertura. */
+    fun loadSimklPosters(status: String) {
+        val wanted = simklLibrary.value.filter { it.first == status && it.second.posterUrl.isBlank() }.map { it.second }.take(150)
+        val apiKey = prefs.tmdbApiKey
+        if (wanted.isEmpty() || apiKey.isBlank()) return
+        viewModelScope.launch {
+            coroutineScope {
+                wanted.map { w -> async {
+                    posterGate.withPermit {
+                        val path = runCatching {
+                            if (w.type == "SERIES") tmdb.getSeriesDetail(w.tmdbId, apiKey = apiKey).posterPath else tmdb.getMovieDetail(w.tmdbId, apiKey = apiKey).posterPath
+                        }.getOrNull()
+                        if (!path.isNullOrBlank()) posters.update { it + (key(w.type, w.tmdbId) to "https://image.tmdb.org/t/p/w342$path") }
+                    }
+                } }.awaitAll()
+            }
+        }
+    }
 
     val watchlist: StateFlow<List<WatchlistEntity>> =
         library.watchlist().stateIn(

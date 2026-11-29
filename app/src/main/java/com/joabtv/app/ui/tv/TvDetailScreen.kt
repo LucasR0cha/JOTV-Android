@@ -67,7 +67,7 @@ private fun brDate(iso: String): String =
 fun TvDetailScreen(
     item: MovieItem,
     onPlayEpisode: (Int, Int, Int, Int) -> Unit,
-    onPlayDirect: (String, Long, String, List<MoviePlayerSource>, Int, Int, Int) -> Unit,
+    onPlayDirect: (String, Long, String, List<MoviePlayerSource>, Int, Int, Int, Boolean) -> Unit,
     onRelatedClick: (MovieItem) -> Unit,
     viewModel: MovieDetailViewModel = hiltViewModel(),
 ) {
@@ -78,7 +78,7 @@ fun TvDetailScreen(
 private fun TvDetailScreenBody(
     item: MovieItem,
     onPlayEpisode: (Int, Int, Int, Int) -> Unit,
-    onPlayDirect: (String, Long, String, List<MoviePlayerSource>, Int, Int, Int) -> Unit,
+    onPlayDirect: (String, Long, String, List<MoviePlayerSource>, Int, Int, Int, Boolean) -> Unit,
     onRelatedClick: (MovieItem) -> Unit,
     viewModel: MovieDetailViewModel = hiltViewModel(),
 ) {
@@ -161,7 +161,12 @@ private fun TvDetailScreenBody(
                                     overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.r).widthIn(max = 56.r),
                                 )
                                 // Botões (.detail-actions)
-                                Row(Modifier.padding(top = 1.4.r).offset(x = (-0.2).r), horizontalArrangement = Arrangement.spacedBy(0.8.r)) {
+                                // Rola de lado quando os botões passam da largura (série com Trailer, Próximo seriado e Calendário).
+                                // A folga de 1rem dos dois lados deixa o botão crescer no foco sem ser cortado pela rolagem.
+                                Row(
+                                    Modifier.padding(top = 1.4.r).offset(x = (-1.2).r).horizontalScroll(rememberScrollState()).padding(horizontal = 1.r),
+                                    horizontalArrangement = Arrangement.spacedBy(0.8.r),
+                                ) {
                                     TvButton(
                                         if (primary.ready) primary.label else "Carregando",
                                         primary.play,
@@ -175,6 +180,8 @@ private fun TvDetailScreenBody(
                                         if (state.isSaved) "Na Lista" else "Minha Lista", { viewModel.toggleSave() },
                                         icon = if (state.isSaved) Icons.Default.Check else Icons.Default.Add, on = state.isSaved,
                                     )
+                                    // Só quando o título ainda tem algo por vir (mesma regra do celular).
+                                    if (state.calendarOffer) TvCalendarButton(item.copy(title = title, backdropUrl = backdrop, year = year))
                                     if (state.trailerKey.isNotBlank()) TvButton(
                                         if (trailerBusy) "Carregando…" else "Trailer",
                                         {
@@ -237,7 +244,7 @@ private fun TvDetailScreenBody(
                                     mediaTitle = state.item?.title.orEmpty(),
                                     onPlay = { s ->
                                         viewModel.recordPlayback()
-                                        onPlayDirect(s.url, 0, "", primary.playerSources.sortedByDescending { it.stream == s }, 0, 0, 0)
+                                        onPlayDirect(s.url, 0, "", primary.playerSources.sortedByDescending { it.stream == s }, 0, 0, 0, true)
                                     },
                                     onDownload = { null },
                                     cols = 2,
@@ -306,7 +313,7 @@ private fun TvDetailScreenBody(
                         onPlayDirect(
                             s.url, 0, "T$season:E$episode",
                             state.episodeStremioStreams.sortedByDescending { it == s }.map { MoviePlayerSource(it.label, it.url, addon = it.addon, stream = it) },
-                            season, episode, state.seasons[season]?.size ?: 0,
+                            season, episode, state.seasons[season]?.size ?: 0, true,
                         )
                     },
                     onDownload = { null },
@@ -340,7 +347,7 @@ private fun TvEpisodes(
     state: MovieDetailViewModel.UiState,
     item: MovieItem,
     onPlayEpisode: (Int, Int, Int, Int) -> Unit,
-    onPlayDirect: (String, Long, String, List<MoviePlayerSource>, Int, Int, Int) -> Unit,
+    onPlayDirect: (String, Long, String, List<MoviePlayerSource>, Int, Int, Int, Boolean) -> Unit,
     onSelect: (Int, Int) -> Unit,
     onOptions: (com.joabtv.app.domain.model.EpisodeItem) -> Unit,
     onRetry: () -> Unit,
@@ -411,7 +418,8 @@ private fun TvHint(text: String) {
 fun TvSourcePanel(title: String, sub: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Box(
-            Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = .15f), Color.Black.copy(alpha = .7f)))),
+            // Painel aberto por segurar OK. O OK que já vinha apertado não pode disparar o primeiro botão ao soltar.
+            Modifier.fillMaxSize().ignoreHeldOk().background(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = .15f), Color.Black.copy(alpha = .7f)))),
             contentAlignment = Alignment.CenterEnd,
         ) {
             Column(

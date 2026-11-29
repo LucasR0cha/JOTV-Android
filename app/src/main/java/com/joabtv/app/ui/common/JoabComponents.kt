@@ -439,6 +439,8 @@ fun MediaPosterCard(
     onImageError: (() -> Unit)? = null,
     /** Imagem animada (GIF) que só entra, e só é carregada, enquanto o cartão tem o foco. Libera a memória ao perder o foco. */
     focusImageUrl: String? = null,
+    /** Canto do cartão. O pôster do catálogo segue o estilo do perfil. */
+    cornerRadius: Dp = 14.dp,
     /** Desenhado por cima da arte (etiqueta, faixa e selos do pôster). */
     decor: (@Composable BoxScope.() -> Unit)? = null,
 ) {
@@ -446,7 +448,7 @@ fun MediaPosterCard(
     val pressed by src.collectIsPressedAsState()
     var focused by remember { mutableStateOf(false) }
     val s = pressFocusScale(pressed, focused)
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(cornerRadius)
     Box(
         modifier
             .layerScale(s)

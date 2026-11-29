@@ -100,6 +100,8 @@ class AccountsHub @Inject constructor(
     private val prefs: PlatformPrefs,
     private val collections: CollectionsRepository,
     private val plugins: com.joabtv.app.data.plugins.PluginRepository,
+    private val look: NuvioLookSync,
+    private val lookPrefs: com.joabtv.app.data.local.PosterLookPrefs,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -174,6 +176,8 @@ class AccountsHub @Inject constructor(
                 val at = System.currentTimeMillis()
                 results[p] = rec.copy(at = at)
                 prefs.recordImport(a.key, p.key, rec, email, prof?.name.orEmpty(), at, target)
+                // Primeira Início ou pôsteres que vieram de verdade. Fica a pergunta do Manter igual à Nuvio.
+                if ((p == ImportPart.HOME || p == ImportPart.POSTERS) && rec.ok && rec.n > 0) lookPrefs.askKeepOnce(target)
             }
         } finally {
             _running.update { it - a.key }
@@ -237,7 +241,14 @@ class AccountsHub @Inject constructor(
         // Perfil do Nuvio sem coleção não é falha, só não tem o que trazer.
         ImportPart.COLLECTIONS -> {
             val json = nuvio.collectionsJson(prof!!).getOrThrow()
-            PartRecord(ok = true, n = if (json == null) 0 else collections.importJson(json, target).getOrThrow())
+            if (json == null) PartRecord(ok = true)
+            else PartRecord(
+                ok = true, n = collections.importJson(json, target).getOrThrow(),
+                // O sync automático usa o hash e os ids para acompanhar a conta (só tira o que veio dela).
+                hash = NuvioHome.hash(json),
+                ids = (prefs.importLogOf(target)[Account.NUVIO]?.part(ImportPart.COLLECTIONS)?.ids.orEmpty().split(',') + NuvioLookSync.idsOf(json).split(','))
+                    .filter { it.isNotBlank() }.distinct().joinToString(","),
+            )
         }
         // Cada chave é conferida no serviço antes de entrar.
         ImportPart.DEBRID -> {
@@ -249,6 +260,9 @@ class AccountsHub @Inject constructor(
                 else PartRecord(ok = true, label = ok.joinToString(", "))
             }
         }
+        // Pedido da pessoa sempre aplica. Quem confere pelo hash é o sync automático.
+        ImportPart.HOME -> look.importHome(prof!!, target) ?: PartRecord(ok = true)
+        ImportPart.POSTERS -> look.importPosters(prof!!, target) ?: PartRecord(ok = true)
     }
 
     // ── Perfis do Nuvio ─────────────────────────────────────────────────────────

@@ -36,6 +36,11 @@ class EpisodePlayerViewModel @Inject constructor(
 
     /** Serviço de debrid em uso ("Real-Debrid"). null sem conta ou desligado. */
     fun debridLabel(): String? = debrid.active()?.provider?.label
+    fun allowsAutomatic(source: MoviePlayerSource, season: Int, episode: Int): Boolean =
+        debrid.allowsAutomatic(
+            source.url, source.stream?.nzbUrl?.takeIf { it.isNotBlank() } ?: com.joabtv.app.data.remote.nzbLink(source.url),
+            season, episode, prefs.debridCachedOnly, source.stream?.name.orEmpty(),
+        )
     /** O serviço tem esse torrent pronto? null quando ainda não se sabe. */
     fun debridCached(url: String): Boolean? = debrid.knownCached(url)
     /** Link direto já resolvido, sem rede (serve para o Chromecast). */
@@ -44,7 +49,6 @@ class EpisodePlayerViewModel @Inject constructor(
     suspend fun debridResolveUsenet(url: String, season: Int, episode: Int) = debrid.resolveUsenet(url, season, episode)
     fun usenetResolvedNow(url: String, season: Int = 0, episode: Int = 0) = debrid.resolvedUsenetNow(url, season, episode)
     /** Torrent sem cache fica de fora (ajuste do Debrid). */
-    fun debridHideUncached(): Boolean = debrid.settings.value.hideUncached
 
     /** Teste da fonte já feito (no detalhe ou aqui), sem esperar. */
     fun probeCached(url: String, headers: Map<String, String> = emptyMap()) = prober.cached(url, headers)
@@ -188,12 +192,12 @@ class EpisodePlayerViewModel @Inject constructor(
         season: Int,
         episode: Int,
         onPartial: (List<MoviePlayerSource>) -> Unit,
-    ) {
+    ): List<MoviePlayerSource> {
         val addons = stremio.playbackSources(prefs.stremioAddonList(), "series")
         val pluginSearch = stremio.beginPluginSearch("series", tmdbId, season, episode)
-        if (addons.isEmpty()) { onPartial(emptyList()); return }
+        if (addons.isEmpty()) return emptyList()
         val imdb = resolveImdb(tmdbId).orEmpty()
-        if (imdb.isBlank() && tmdbId <= 0) { onPartial(emptyList()); return }
+        if (imdb.isBlank() && tmdbId <= 0) return emptyList()
         var last: List<MoviePlayerSource> = emptyList()
         runCatching {
             stremio.streamsProgressive(addons, "series", imdb, season, episode, tmdbId, pluginSearch) { partial ->
@@ -202,6 +206,7 @@ class EpisodePlayerViewModel @Inject constructor(
             }
         }
         if (last.isNotEmpty()) epCache[key(tmdbId, season, episode)] = CachedEp(System.currentTimeMillis(), last)
+        return last
     }
 
     private companion object {

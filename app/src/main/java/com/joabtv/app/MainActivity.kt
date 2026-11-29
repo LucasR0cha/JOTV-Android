@@ -34,11 +34,15 @@ class MainActivity : ComponentActivity() {
 
     @Inject lateinit var platformPrefs: PlatformPrefs
     @Inject lateinit var posterInfo: com.joabtv.app.data.local.PosterInfo
+    @Inject lateinit var posterLook: com.joabtv.app.data.local.PosterLookPrefs
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         hideSystemBars()
+        // Calendário. Toque no aviso abre o título, e abrir o app confere os lançamentos de hoje.
+        com.joabtv.app.data.calendar.CalendarAlerts.takeIntent(intent)
+        if (savedInstanceState == null) com.joabtv.app.data.calendar.CalendarAlerts.onAppOpen(this)
 
         setContent {
             val appearance by platformPrefs.appearanceFlow.collectAsStateWithLifecycle()
@@ -72,7 +76,9 @@ class MainActivity : ComponentActivity() {
                 val posterQuality = posterInfo.quality.collectAsStateWithLifecycle()
                 val frameMeter by platformPrefs.frameMeterFlow.collectAsStateWithLifecycle()
                 val posterTemplate by platformPrefs.posterTemplateFlow.collectAsStateWithLifecycle()
+                val look by posterLook.look.collectAsStateWithLifecycle()
                 androidx.compose.runtime.CompositionLocalProvider(
+                    com.joabtv.app.ui.common.LocalPosterLook provides look,
                     com.joabtv.app.ui.common.LocalPosterInfo provides posterInfo,
                     com.joabtv.app.ui.common.LocalPosterRanks provides posterRanks,
                     com.joabtv.app.ui.common.LocalPosterQuality provides posterQuality,
@@ -90,6 +96,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        com.joabtv.app.data.calendar.CalendarAlerts.takeIntent(intent)
     }
 
     // Tela cheia: esconde barras de status e navegação no app inteiro (reaparecem ao deslizar).

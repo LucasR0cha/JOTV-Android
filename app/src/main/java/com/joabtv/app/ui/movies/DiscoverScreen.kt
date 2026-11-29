@@ -61,8 +61,10 @@ fun DiscoverScreen(
     onBack: () -> Unit,
     columns: Int = 3,
     viewModel: DiscoverViewModel = hiltViewModel(),
+    onOpenLive: (() -> Unit)? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val liveAvailable by viewModel.liveAvailable.collectAsStateWithLifecycle()
     val shape = state.items.firstOrNull()?.posterShape ?: "poster"
     val gridState = rememberLazyGridState()
     var catalogsOpen by remember { mutableStateOf(false) }
@@ -120,7 +122,7 @@ fun DiscoverScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                if (filtersOpen) FiltersPanel(state, viewModel, onPickCatalog = { catalogsOpen = true })
+                if (filtersOpen) FiltersPanel(state, viewModel, onPickCatalog = { catalogsOpen = true }, onOpenLive = if (liveAvailable) onOpenLive else null)
                 else ActiveFiltersBar(state, viewModel)
             }
 
@@ -198,7 +200,7 @@ private fun ActiveFiltersBar(state: DiscoverViewModel.UiState, vm: DiscoverViewM
 /** Pôster com o título ABAIXO da arte. Ano e nota ficam na faixa do próprio pôster. */
 @Composable
 private fun DiscoverPoster(item: MovieItem, onClick: () -> Unit, posterShape: String? = null) {
-    com.joabtv.app.ui.common.PosterCard(item = item, onClick = onClick, posterShape = posterShape)
+    com.joabtv.app.ui.common.PosterCard(item = item, onClick = onClick, posterShape = posterShape, screen = com.joabtv.app.data.poster.PosterLook.HOME)
 }
 
 @Composable
@@ -282,7 +284,7 @@ private fun DiscoverTopBar(
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun FiltersPanel(state: DiscoverViewModel.UiState, vm: DiscoverViewModel, onPickCatalog: () -> Unit) {
+private fun FiltersPanel(state: DiscoverViewModel.UiState, vm: DiscoverViewModel, onPickCatalog: () -> Unit, onOpenLive: (() -> Unit)? = null) {
     val isMovie = state.kind == DiscoverViewModel.Kind.MOVIE
     val catalog = state.catalog
     // Painel é uma superfície só, com borda e fundo próprios. Antes as seções ficavam soltas
@@ -300,6 +302,8 @@ private fun FiltersPanel(state: DiscoverViewModel.UiState, vm: DiscoverViewModel
             FilterChipPill("Filmes", isMovie, onClick = { vm.setKind(DiscoverViewModel.Kind.MOVIE) })
             FilterChipPill("Séries", state.kind == DiscoverViewModel.Kind.SERIES,
                 onClick = { vm.setKind(DiscoverViewModel.Kind.SERIES) })
+            // Canais e eventos dos addons moram na aba Ao vivo. O atalho só aparece quando algum addon tem canais.
+            if (onOpenLive != null) FilterChipPill("TV ao vivo", false, onClick = onOpenLive)
         }
 
         // Catálogos dos addons, como no Nuvio. Sem nenhum para o tipo escolhido a seção nem aparece.

@@ -29,7 +29,13 @@ object PosterTemplate {
     fun isValid(template: String): Boolean = template.trim().let { it.isEmpty() || VALID.matches(it) }
 
     private val IMDB = Regex("^tt\\d+")
-    private val marker = Regex("\\{([A-Za-z_]+)(\\?)?\\}")
+    // Um marcador é {nome}, {nome?} ou {a|b|c}, como no CustomPosterUrlResolver do Nuvio. A caixa não importa.
+    private val marker = Regex("\\{([A-Za-z_]+(?:\\|[A-Za-z_]+)*)(\\?)?\\}")
+    private val RPDB = listOf("ratingposterdb.com", "aioratings.com", "top-posters.com", "btttr.cc")
+    private val SERVICES = listOf("imdb", "tmdb", "tvdb", "kitsu", "anilist", "mal", "anidb")
+
+    /** %7B, %7D e %7C viram chave e barra antes da leitura, como no Nuvio. */
+    private fun decoded(t: String) = t.replace("%7B", "{", true).replace("%7D", "}", true).replace("%7C", "|", true)
     private val customQuery = Regex("[?&](tmdb_id|imdb_id|stremio_id|kitsu_id|anilist_id|mal_id)=", RegexOption.IGNORE_CASE)
 
     private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")
@@ -54,7 +60,8 @@ object PosterTemplate {
         return Ctx(
             tmdbId = item.tmdbId.takeIf { it > 0 }?.toString(),
             imdbId = imdb,
-            id = item.sourceId.ifBlank { imdb ?: "tmdb:${item.tmdbId}" },
+            // Sem código do TMDB o id fica vazio. "tmdb:0" virava tmdb_id 0 na leitura dos ids do modelo.
+            id = item.sourceId.ifBlank { imdb ?: item.tmdbId.takeIf { it > 0 }?.let { "tmdb:$it" }.orEmpty() },
             type = if (item.type == MediaType.SERIES) "series" else "movie",
             shape = shape,
         )
@@ -84,7 +91,7 @@ object PosterTemplate {
 
     /** Com {shape} no modelo o Nuvio troca também a arte paisagem e a do Continuar assistindo. */
     fun hasShape(template: String?): Boolean =
-        template != null && marker.findAll(template).any { it.groupValues[1].equals("shape", ignoreCase = true) }
+        template != null && marker.findAll(decoded(template)).any { m -> m.groupValues[1].lowercase().split('|').any { it == "shape" } }
 
     private fun typeOf(raw: String?): String? = when {
         raw.isNullOrBlank() -> null
@@ -93,33 +100,92 @@ object PosterTemplate {
     }
 
     /**
-     * Devolve a URL pronta, ou null quando o modelo não se aplica e o cartão fica com o pôster dele.
-     * Marcador obrigatório sem valor descarta a URL inteira, marcador com ponto de interrogação vira vazio.
+     * Ids de um título para os marcadores. Os de outros serviços saem do prefixo do id ("kitsu:7442"), e o imdb e o
+     * tmdb que o app já sabe valem mais. [idType] e [typedId] seguem o Nuvio.
      */
-    fun resolve(template: String?, ctx: Ctx): String? {
-        val t = template?.trim().orEmpty()
-        if (t.isEmpty() || ctx.shape == "square") return null
-        if (ctx.shape == "landscape" && !hasShape(t)) return null
+    private class Ids(ctx: Ctx) {
+        val id = ctx.id.orEmpty()
+        private fun pre(p: String) = id.takeIf { it.startsWith("$p:") }?.removePrefix("$p:")?.ifBlank { null }
+        val imdb = ctx.imdbId?.ifBlank { null } ?: id.takeIf { it.startsWith("tt") }
+        val tmdb = ctx.tmdbId?.ifBlank { null } ?: pre("tmdb")
+        val tvdb = pre("tvdb")
+        val kitsu = pre("kitsu")
+        val anilist = pre("anilist")
+        val mal = pre("mal")
+        val anidb = pre("anidb")
+        val type = typeOf(ctx.type).orEmpty()
+        val shape = ctx.shape
+        val idType = when {
+            id.startsWith("tt") -> "imdb"
+            ':' in id -> id.substringBefore(':').lowercase().takeIf { it in SERVICES } ?: "unknown"
+            else -> "unknown"
+        }
+        private val rawId = if (':' in id && !id.startsWith("tt")) id.substringAfter(':') else id
+        val typedId = if (idType == "tmdb" || idType == "tvdb") "${if (type == "movie") "movie" else "series"}-$rawId" else rawId
+
+        /** Valor do marcador. null quando o nome não é conhecido. */
+        fun of(name: String): String? = when (name) {
+            "id" -> id
+            "id_type" -> idType
+            "typed_id" -> typedId
+            "type" -> type
+            "shape" -> shape
+            "imdb_id" -> imdb.orEmpty()
+            "tmdb_id" -> tmdb.orEmpty()
+            "tvdb_id" -> tvdb.orEmpty()
+            "kitsu_id" -> kitsu.orEmpty()
+            "anilist_id" -> anilist.orEmpty()
+            "mal_id" -> mal.orEmpty()
+            "anidb_id" -> anidb.orEmpty()
+            else -> null
+        }
+    }
+
+    /**
+     * Uma passada pelos marcadores. Obrigatório sem valor (ou de nome desconhecido) descarta o modelo, opcional vira
+     * vazio. Nas alternativas vale a primeira com valor, nome desconhecido é pulado e sem nenhuma o modelo é descartado.
+     */
+    private fun fill(t: String, ids: Ids): String? {
         var missing = false
         val out = marker.replace(t) { m ->
-            val optional = m.groupValues[2] == "?"
-            val value = when (m.groupValues[1].lowercase()) {
-                "tmdb_id" -> ctx.tmdbId
-                "imdb_id" -> ctx.imdbId
-                "id" -> ctx.id
-                "type" -> typeOf(ctx.type)
-                "shape" -> ctx.shape
-                else -> null
-            }
-            if (value.isNullOrEmpty()) {
+            val names = m.groupValues[1].lowercase().split('|')
+            val optional = m.groupValues[2] == "?" && names.size == 1
+            val value = if (names.size > 1) names.firstNotNullOfOrNull { ids.of(it)?.ifEmpty { null } }.orEmpty()
+            else ids.of(names[0]).orEmpty()
+            if (value.isEmpty()) {
                 if (!optional) missing = true
                 ""
-            } else {
-                enc(value)
-            }
+            } else enc(value)
         }
-        if (missing) return null
-        return out.takeIf { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) }
+        return if (missing) null else out
+    }
+
+    /** Família RPDB. Sem o id que o modelo pede, troca o trecho do serviço e o marcador, na ordem do Nuvio. */
+    // O trecho inteiro ({type}-, movie- ou series- mais o marcador) vira o valor certo. O Kotlin do Nuvio erra o {type}-.
+    private fun rpdbFallbacks(t: String, ids: Ids): List<String> {
+        val tp = if (ids.type == "movie") "movie" else "series"
+        val order = listOf("imdb", "tmdb", "tvdb")
+        val from = order.firstOrNull { "{${it}_id}" in t } ?: return emptyList()
+        val value = mapOf("imdb" to ids.imdb, "tmdb" to ids.tmdb?.let { "$tp-$it" }, "tvdb" to ids.tvdb?.let { "$tp-$it" })
+        val m = "{${from}_id}"
+        return order.filter { it != from }.mapNotNull { to ->
+            val v = value[to] ?: return@mapNotNull null
+            t.replace("/$from/", "/$to/").replace("{type}-$m", v).replace("movie-$m", v).replace("series-$m", v).replace(m, v)
+        }
+    }
+
+    /**
+     * Devolve a URL pronta, ou null quando o modelo não se aplica e o cartão fica com o pôster dele.
+     * Gramática do Nuvio (alternativas com barra, id_type, typed_id, ids de outros serviços e a queda do RPDB).
+     */
+    fun resolve(template: String?, ctx: Ctx): String? {
+        val t = decoded(template?.trim().orEmpty())
+        if (t.isEmpty() || ctx.shape == "square") return null
+        if (ctx.shape == "landscape" && !hasShape(t)) return null
+        val ids = Ids(ctx)
+        val out = fill(t, ids)
+            ?: if (RPDB.any { it in t.lowercase() }) rpdbFallbacks(t, ids).firstNotNullOfOrNull { fill(it, ids) } else null
+        return out?.takeIf { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) }
     }
 
     /**

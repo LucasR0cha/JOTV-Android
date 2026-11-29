@@ -24,14 +24,19 @@ internal fun playbackMimeType(url: String, contentType: String = "", prefix: Str
 /** Alguns addons usam links sem extensão para HLS e DASH. */
 internal suspend fun resolvePlaybackMimeType(url: String, headers: Map<String, String>): String? {
     playbackMimeType(url)?.let { return it }
-    val path = url.substringBefore('?').lowercase()
+    val path = url.substringBefore('?').substringBefore('#').lowercase()
     if (!url.startsWith("http") || listOf(".mp4", ".mkv", ".webm", ".avi", ".ts", ".mov").any { path.endsWith(it) }) return null
     return withContext(Dispatchers.IO) {
         runCatching {
             val request = Request.Builder().url(url).header("User-Agent", STREAM_UA).header("Referer", STREAM_REFERER)
                 .apply { headers.forEach { (key, value) -> header(key, value) } }.header("Range", "bytes=0-1023").build()
             AppDns.mediaClient.newBuilder().callTimeout(8, TimeUnit.SECONDS).build().newCall(request).execute().use { response ->
-                if (!response.isSuccessful) null else playbackMimeType(response.request.url.toString(), response.header("Content-Type").orEmpty(), response.peekBody(1024).string())
+                if (!response.isSuccessful) return@use null
+                val finalUrl = response.request.url.toString()
+                val contentType = response.header("Content-Type").orEmpty()
+                playbackMimeType(finalUrl, contentType)
+                    ?: if (contentType.startsWith("video/", ignoreCase = true)) null
+                    else playbackMimeType(finalUrl, contentType, response.peekBody(1024).string())
             }
         }.getOrNull()
     }

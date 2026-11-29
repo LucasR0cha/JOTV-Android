@@ -4,7 +4,9 @@ import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -69,10 +71,26 @@ class LiveTvRepository @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var addonSignature = ""
     private var discoveredAt = 0L
+    /** Hora da última atualização da grade de eventos de cada fonte de addon (vem do arquivo de canais). */
+    private val eventsAtBySource = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val guideTimes = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val guidePending = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
     private val guidePermits = kotlinx.coroutines.sync.Semaphore(4)
     private val guideClient = client.newBuilder().callTimeout(12, TimeUnit.SECONDS).build()
+    /** Página do guia nativo, que traz a programação de muitos canais e demora mais que o meta de um canal só. */
+    private val nativeClient = client.newBuilder().callTimeout(30, TimeUnit.SECONDS).build()
+    private val nativeAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val nativeOk = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    private val nativePending = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    /** Logos que o meta do canal trouxe e o catálogo não. Ficam em arquivo, porque o arquivo dos canais não os tem. */
+    private val logoOverlay = java.util.concurrent.ConcurrentHashMap<String, String>().also { map ->
+        runCatching {
+            val f = File(dir, "logos.json")
+            if (f.exists()) JSONObject(f.readText()).let { o -> o.keys().forEach { k -> o.optString(k).takeIf { it.isNotBlank() }?.let { v -> map[k] = v } } }
+        }
+    }
+    private val pendingLogos = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private var logoJob: Job? = null
 
     private val _state = MutableStateFlow(
         State(
@@ -188,12 +206,16 @@ class LiveTvRepository @Inject constructor(
             for (s in sources) {
                 val cached = readChannels(s.id)
                 val fresh = cached != null && System.currentTimeMillis() - cached.third < TTL
-                val (chans, urls) = if (!force && fresh) cached!!.first to cached.second
+                // A grade de eventos (jogos, lutas) muda de hora em hora, então o catálogo dela se atualiza antes das 12 h dos canais.
+                val events = if (s.type == LiveSourceType.ADDON) s.catalogs.filter { EVENT_CATALOG.containsMatchIn("${it.name} ${it.id}") } else emptyList()
+                val (chans, urls) = if (!force && fresh && cached != null && events.isNotEmpty() &&
+                    System.currentTimeMillis() - (eventsAtBySource[s.id] ?: cached.third) >= EVENT_TTL) refreshEvents(s, cached, events)
+                else if (!force && fresh) cached!!.first to cached.second
                 else runCatching { fetch(s) }.getOrNull()?.also { (c, u) -> writeChannels(s.id, c, u) } ?: run {
                     errors += s.name
                     (cached?.first.orEmpty()) to (cached?.second.orEmpty())
                 }
-                all += chans
+                all += withLogos(chans)
                 epgUrls += urls
                 if (s.epgUrl.startsWith("http", true)) epgUrls += s.epgUrl
             }
@@ -204,6 +226,81 @@ class LiveTvRepository @Inject constructor(
                 )
             }
             refreshEpg(all, epgUrls.toList(), force)
+            // Addon com guia nativo traz a programação do dia de todos os canais em lote, em segundo plano.
+            sources.filter { it.type == LiveSourceType.ADDON }.forEach { nativeGuide(it, force) }
+        }
+    }
+
+    private fun withLogos(list: List<LiveChannel>): List<LiveChannel> =
+        if (logoOverlay.isEmpty()) list else list.map { c -> if (c.logo.isBlank()) logoOverlay[c.id]?.let { c.copy(logo = it) } ?: c else c }
+
+    /** Guarda o logo que o meta do canal trouxe. Vários logos chegam em rajada, então a lista de canais só muda uma vez por rajada. */
+    private fun addLogo(id: String, logo: String) {
+        logoOverlay[id] = logo
+        pendingLogos[id] = logo
+        if (logoJob?.isActive == true) return
+        logoJob = scope.launch {
+            delay(400)
+            val batch = HashMap(pendingLogos)
+            pendingLogos.keys.removeAll(batch.keys)
+            _state.update { st -> st.copy(channels = st.channels.map { c -> if (c.logo.isBlank()) batch[c.id]?.let { c.copy(logo = it) } ?: c else c }) }
+            runCatching {
+                val o = JSONObject()
+                logoOverlay.entries.take(20000).forEach { (k, v) -> o.put(k, v) }
+                File(dir, "logos.json").writeText(o.toString())
+            }
+        }
+    }
+
+    /** Datas (UTC, aaaa-mm-dd) que cobrem de 3 h atrás até 24 h à frente, que é o recorte do guia nativo. */
+    private fun guideDays(now: Long): List<String> {
+        val format = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+        val out = ArrayList<String>()
+        var t = (now - 3 * 3600000L) / 86400000L * 86400000L
+        while (t <= now + 24 * 3600000L) { out += format.format(java.util.Date(t)); t += 86400000L }
+        return out
+    }
+
+    /**
+     * Guia nativo do Stremio. O catálogo com o parâmetro date devolve a programação do dia de todos os canais dele (metasDetailed, com a
+     * programação em videos). Um pedido por página e por dia atende centenas de canais, no lugar de um meta por canal. Vale no máximo a
+     * cada 15 minutos por fonte. Sem resposta, o guia por canal continua valendo.
+     */
+    private fun nativeGuide(source: LiveSource, force: Boolean = false) {
+        val catalogs = source.catalogs.filter { it.date }
+        if (source.type != LiveSourceType.ADDON || catalogs.isEmpty()) return
+        if (!force && System.currentTimeMillis() - (nativeAt[source.id] ?: 0L) < NATIVE_TTL) return
+        if (nativePending.putIfAbsent(source.id, true) != null) return
+        nativeAt[source.id] = System.currentTimeMillis()
+        scope.launch {
+            try {
+                val now = System.currentTimeMillis()
+                val got = HashMap<String, List<LiveProgram>>()
+                for (day in guideDays(now)) for (catalog in catalogs) {
+                    var skip = 0
+                    var pages = 0
+                    val seen = HashSet<String>()
+                    while (pages < 40) {
+                        val extras = "date=$day" + if (skip > 0) "&skip=$skip" else ""
+                        val body = getText(resourceUrl(source.url, "catalog/${enc(catalog.type)}/${enc(catalog.id)}/$extras.json"), nativeClient) ?: break
+                        val response = runCatching { JSONObject(body) }.getOrNull() ?: break
+                        val metas = response.optJSONArray("metasDetailed") ?: response.optJSONArray("metas")
+                        val count = metas?.length() ?: 0
+                        if (metas == null || count == 0) break
+                        // Addon que ignora o skip devolve a mesma página. Sem canal novo na página, para.
+                        var fresh = 0
+                        for (i in 0 until count) if (seen.add(metas.optJSONObject(i)?.optString("id").orEmpty())) fresh++
+                        LiveAddonParser.guide(response, now).forEach { (id, list) -> got["${source.id}:$id"] = got["${source.id}:$id"].orEmpty() + list }
+                        if (fresh == 0) break
+                        skip += count
+                        pages++
+                    }
+                }
+                nativeOk[source.id] = got.isNotEmpty()
+                if (got.isEmpty()) { nativeAt[source.id] = System.currentTimeMillis() - NATIVE_TTL + 60_000L; return@launch }
+                val merged = got.mapValues { (_, list) -> list.sortedBy { it.start }.distinctBy { it.start } }
+                _state.update { it.copy(epg = it.epg + merged) }
+            } finally { nativePending.remove(source.id) }
         }
     }
 
@@ -219,6 +316,22 @@ class LiveTvRepository @Inject constructor(
                 ?.let { it to listOf("${s.server}/xmltv.php?username=${enc(s.user)}&password=${enc(s.pass)}") }
         }
         LiveSourceType.ADDON -> fetchAddonChannels(s).takeIf { it.isNotEmpty() }?.let { it to emptyList() }
+    }
+
+    /**
+     * Atualiza só os catálogos de evento de um addon e mantém o resto do arquivo. Sem resposta, fica a grade de antes e
+     * tenta de novo em 1 minuto.
+     */
+    private fun refreshEvents(s: LiveSource, cached: Triple<List<LiveChannel>, List<String>, Long>, events: List<LiveAddonCatalog>): Pair<List<LiveChannel>, List<String>> {
+        val fresh = runCatching { fetchAddonChannels(s.copy(catalogs = events)) }.getOrDefault(emptyList())
+        if (fresh.isEmpty()) {
+            writeChannels(s.id, cached.first, cached.second, at = cached.third, eventsAt = System.currentTimeMillis() - EVENT_TTL + 60_000)
+            return cached.first to cached.second
+        }
+        val ids = events.map { it.id }.toSet()
+        val merged = s.catalogs.flatMap { cat -> (if (cat.id in ids) fresh else cached.first).filter { it.catalogId == cat.id } }
+        writeChannels(s.id, merged, cached.second, at = cached.third)
+        return merged to cached.second
     }
 
     private fun resourceUrl(base: String, path: String): String {
@@ -331,7 +444,15 @@ class LiveTvRepository @Inject constructor(
 
     fun ensureGuide(id: String) {
         val channel = channel(id) ?: return
-        if (channel.addonBase.isBlank() || System.currentTimeMillis() - (guideTimes[id] ?: 0L) < 300000L) return
+        if (channel.addonBase.isBlank()) return
+        // Fonte com guia nativo traz a programação de todos os canais em lote. Enquanto ele carrega ou deu certo, o canal com logo não pede o
+        // meta, que só serve para o logo que faltou. Se o guia nativo não trouxe nada, volta o meta por canal.
+        val source = _state.value.sources.firstOrNull { it.id == channel.sourceId }
+        if (source != null && source.catalogs.any { it.date }) {
+            nativeGuide(source)
+            if (nativeOk[source.id] != false && channel.logo.isNotBlank()) return
+        }
+        if (System.currentTimeMillis() - (guideTimes[id] ?: 0L) < 300000L) return
         if (guidePending.size >= 64 || guidePending.putIfAbsent(id, true) != null) return
         scope.launch {
             try {
@@ -348,6 +469,8 @@ class LiveTvRepository @Inject constructor(
                     if (meta != null) {
                         val programs = LiveAddonParser.programs(meta)
                         if (programs.isNotEmpty()) _state.update { it.copy(epg = it.epg + (id to programs)) }
+                        // Canal sem logo no catálogo, e o meta dele traz um (logo, poster, ícone ou fundo).
+                        if (channel.logo.isBlank()) LiveAddonParser.image(meta).takeIf { it.isNotEmpty() }?.let { addLogo(id, it) }
                     }
                 }
             } finally { guidePending.remove(id) }
@@ -411,8 +534,8 @@ class LiveTvRepository @Inject constructor(
 
     // ── Rede e arquivos ─────────────────────────────────────────────────────────
 
-    private fun getText(url: String): String? = runCatching {
-        client.newCall(Request.Builder().url(url).header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36").header("Accept", "application/json, */*").build()).execute().use {
+    private fun getText(url: String, http: okhttp3.OkHttpClient = client): String? = runCatching {
+        http.newCall(Request.Builder().url(url).header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36").header("Accept", "application/json, */*").build()).execute().use {
             if (it.isSuccessful) it.body?.string() else null
         }
     }.getOrNull()
@@ -426,7 +549,11 @@ class LiveTvRepository @Inject constructor(
                 o.optString("url"), o.optString("server"), o.optString("user"), o.optString("pass"), o.optString("epg"), o.optBoolean("on", true),
                 catalogs = o.optJSONArray("catalogs")?.let { a -> (0 until a.length()).map { i ->
                     val c = a.getJSONObject(i)
-                    LiveAddonCatalog(c.optString("type", "tv"), c.getString("id"), c.optString("name"), c.optJSONArray("genres")?.let { g -> (0 until g.length()).map { g.getString(it) } }.orEmpty(), c.optBoolean("required"), c.optBoolean("skip"))
+                    LiveAddonCatalog(
+                        c.optString("type", "tv"), c.getString("id"), c.optString("name"), c.optJSONArray("genres")?.let { g -> (0 until g.length()).map { g.getString(it) } }.orEmpty(),
+                        c.optBoolean("required"), c.optBoolean("skip"), c.optJSONArray("tags")?.let { g -> (0 until g.length()).map { g.getString(it) } }.orEmpty(),
+                        date = c.optBoolean("date"),
+                    )
                 } }.orEmpty(),
             )
         }
@@ -438,14 +565,15 @@ class LiveTvRepository @Inject constructor(
             a.put(
                 JSONObject().put("id", it.id).put("name", it.name).put("type", it.type.name).put("url", it.url)
                     .put("server", it.server).put("user", it.user).put("pass", it.pass).put("epg", it.epgUrl).put("on", it.enabled)
-                    .put("catalogs", JSONArray().apply { it.catalogs.forEach { c -> put(JSONObject().put("type", c.type).put("id", c.id).put("name", c.name).put("genres", JSONArray(c.genres)).put("required", c.genreRequired).put("skip", c.paginated)) } })
+                    .put("catalogs", JSONArray().apply { it.catalogs.forEach { c -> put(JSONObject().put("type", c.type).put("id", c.id).put("name", c.name).put("genres", JSONArray(c.genres)).put("required", c.genreRequired).put("skip", c.paginated).put("tags", JSONArray(c.tags)).put("date", c.date)) } })
             )
         }
         prefs.edit().putString(k("sources"), a.toString()).apply()
         _state.update { it.copy(sources = list) }
     }
 
-    private fun writeChannels(sourceId: String, list: List<LiveChannel>, epgUrls: List<String>) = runCatching {
+    /** [at] é a hora da leitura completa da fonte e [eventsAt] a da última atualização da grade de eventos (só addon). */
+    private fun writeChannels(sourceId: String, list: List<LiveChannel>, epgUrls: List<String>, at: Long = System.currentTimeMillis(), eventsAt: Long = at) = runCatching {
         val a = JSONArray()
         list.forEach { c ->
             val h = JSONObject()
@@ -454,11 +582,13 @@ class LiveTvRepository @Inject constructor(
                 JSONObject().put("i", c.id).put("n", c.name).put("u", c.url).put("l", c.logo).put("g", c.group)
                     .put("e", c.epgId).put("c", c.number).put("h", h)
                     .put("a", c.addonBase).put("m", c.addonId).put("t", c.addonType)
+                    .put("s", c.subtitle).put("k", c.catalogId)
             )
         }
         File(dir, "ch_$sourceId.json").writeText(
-            JSONObject().put("at", System.currentTimeMillis()).put("epg", JSONArray(epgUrls)).put("ch", a).toString()
+            JSONObject().put("at", at).put("ev", eventsAt).put("epg", JSONArray(epgUrls)).put("ch", a).toString()
         )
+        eventsAtBySource[sourceId] = eventsAt
     }
 
     /** Canais, guias do cabeçalho e hora da gravação. null sem arquivo. */
@@ -474,10 +604,12 @@ class LiveTvRepository @Inject constructor(
                 c.getString("i"), sourceId, c.optString("n"), c.optString("u"), c.optString("l"), c.optString("g"),
                 c.optString("e"), c.optInt("c"), h?.keys()?.asSequence()?.associateWith { k -> h.optString(k) }.orEmpty(),
                 c.optString("a"), c.optString("m"), c.optString("t", "tv"),
+                subtitle = c.optString("s"), catalogId = c.optString("k"),
             )
         }
         val epg = o.optJSONArray("epg")?.let { e -> (0 until e.length()).map { e.optString(it) } }.orEmpty()
-        Triple(chans, epg, o.optLong("at"))
+        eventsAtBySource[sourceId] = o.optLong("ev", o.optLong("at"))
+        Triple(withLogos(chans), epg, o.optLong("at"))
     }.getOrNull()
 
     private fun writeEpg(map: Map<String, List<LiveProgram>>, sig: String) = runCatching {
@@ -510,6 +642,9 @@ class LiveTvRepository @Inject constructor(
 
     companion object {
         private const val TTL = 12 * 3_600_000L
+        private const val EVENT_TTL = 10 * 60_000L
+        private const val NATIVE_TTL = 15 * 60_000L
+        private val EVENT_CATALOG = Regex("event|agenda|jogos|schedule|fixture|match", RegexOption.IGNORE_CASE)
 
         /** "servidor.com:8080" ou "http://servidor.com:8080/player_api.php" viram a base. */
         fun normalizeServer(input: String): String? {

@@ -51,6 +51,25 @@ internal fun selectAndroidRelease(releases: JSONArray, current: String, reposito
     return selected
 }
 
+/** Intervalo mínimo entre duas consultas automáticas ao GitHub. A versão em cache já aparece sozinha quando o app abre. */
+internal const val AUTO_CHECK_INTERVAL_MS = 15 * 60_000L
+
+/** A consulta automática está vencida. Relógio que voltou para trás conta como vencida. */
+internal fun autoCheckDue(lastCheckedMs: Long, nowMs: Long, intervalMs: Long = AUTO_CHECK_INTERVAL_MS): Boolean =
+    lastCheckedMs <= 0 || nowMs < lastCheckedMs || nowMs - lastCheckedMs >= intervalMs
+
+/** De onde continuar um download interrompido. Parcial vazio, igual ou maior que o arquivo esperado recomeça do zero. */
+internal fun resumeOffset(partialBytes: Long, expectedSize: Long): Long = if (partialBytes in 1 until expectedSize) partialBytes else 0L
+
+/** Notas da Release para o aviso. Corta perto do limite e na quebra de linha ou de frase, para a janela não virar um muro de texto. */
+internal fun releaseNotesPreview(notes: String, maxChars: Int = 700): String {
+    val text = notes.replace("\r\n", "\n").trim()
+    if (text.length <= maxChars) return text
+    val head = text.take(maxChars)
+    val end = head.lastIndexOfAny(charArrayOf('\n', '.')).takeIf { it >= maxChars / 2 } ?: head.lastIndexOf(' ').takeIf { it >= maxChars / 2 } ?: maxChars
+    return head.take(end + if (head.getOrNull(end) == '.') 1 else 0).trimEnd() + "…"
+}
+
 internal fun AppRelease.toJson() = JSONObject().put("version", version).put("assetId", assetId).put("url", url)
     .put("page", page).put("size", size).put("sha256", sha256).put("notes", notes)
 

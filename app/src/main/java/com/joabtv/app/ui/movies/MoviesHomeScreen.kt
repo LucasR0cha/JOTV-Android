@@ -374,7 +374,7 @@ private fun CatalogTab(
 // ── Media card (poster) ────────────────────────────────────────────────────
 @Composable
 fun MediaCard(item: MovieItem, onClick: () -> Unit) {
-    com.joabtv.app.ui.common.PosterCard(item = item, onClick = onClick)
+    com.joabtv.app.ui.common.PosterCard(item = item, onClick = onClick, screen = com.joabtv.app.data.poster.PosterLook.HOME)
 }
 
 // ── Aba "Início": catálogo estilo Netflix (fileiras por gênero, cresce ao rolar) ──
@@ -404,6 +404,10 @@ private fun HomeSectionsTab(
     }
     val genresOn = state.layout.any { it.system == SystemRow.GENRES }
     LaunchedEffect(loadMore, genresOn) { if (loadMore && genresOn) viewModel.loadMoreSections() }
+    // Início e pôsteres da Nuvio. Abrir o app ou voltar do segundo plano dá a vez ao sync, que decide se confere.
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { viewModel.nuvioHomeShown(); onPauseOrDispose { } }
+    val toastCtx = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(Unit) { viewModel.nuvioNotices.collect { android.widget.Toast.makeText(toastCtx, it, android.widget.Toast.LENGTH_SHORT).show() } }
 
     // Destaque vem da fileira escolhida no Personalizar Início (ou do automático).
     val heroSource = heroCandidates(state)
@@ -495,6 +499,7 @@ private fun HomeSectionsTab(
                             ar.title, ar.items, onItemClick,
                             onNearEnd = if (ar.more) ({ viewModel.loadAddonRow(ar.ref.key) }) else null,
                             pageKey = ar.skip,
+                            catalog = true,
                         )
                     }
                 }
@@ -768,10 +773,13 @@ private fun SectionRow(
     subs: Map<Int, String>? = null,         // linha embaixo do pôster
     // Quanto do catálogo já foi lido. Entra na chave do gatilho, porque página sem título novo não muda items.size.
     pageKey: Int = 0,
+    // Fileira de catálogo de addon. Com o estilo paisagem da Nuvio, o cartão usa a arte paisagem do título.
+    catalog: Boolean = false,
     // Último de propósito. A lambda final das chamadas ("Ver Tudo") cai aqui. Antes caía no
     // onNearEnd e a grade abria sozinha quando a fileira era curta.
     onSeeMore: (() -> Unit)? = null,
 ) {
+    val look = com.joabtv.app.ui.common.LocalPosterLook.current
     val rowState = androidx.compose.foundation.lazy.rememberLazyListState()
     if (onNearEnd != null) {
         val nearEnd by remember {
@@ -798,15 +806,19 @@ private fun SectionRow(
         ) {
             items(items, key = { it.tmdbId }) { item ->
                 val remain = remainingMap?.get(item.tmdbId)
+                // Sem arte paisagem o cartão fica como pôster.
+                val wide = catalog && look.landscape && item.backdropUrl.isNotBlank()
+                val shape = if (wide) "landscape" else rowShape
                 com.joabtv.app.ui.common.PosterCard(
-                    item = item,
+                    item = if (wide) item.copy(posterUrl = item.backdropUrl) else item,
                     onClick = { onItemClick(item) },
-                    modifier = Modifier.width(cardWidth),
-                    caption = if (remain != null) "$remain min restantes" else item.title,
+                    modifier = Modifier.width(if (wide) com.joabtv.app.ui.common.posterWidth().forShape(shape) else cardWidth),
+                    caption = if (look.hideLabels) null else if (remain != null) "$remain min restantes" else item.title,
                     sub = subs?.get(item.tmdbId),
                     badge = badges?.get(item.tmdbId),
                     progress = progressMap?.get(item.tmdbId),
-                    posterShape = rowShape,
+                    posterShape = shape,
+                    screen = com.joabtv.app.data.poster.PosterLook.HOME,
                 )
             }
         }

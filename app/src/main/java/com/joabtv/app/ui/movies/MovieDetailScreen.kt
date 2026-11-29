@@ -90,7 +90,7 @@ fun MovieDetailScreen(
     onRelatedClick: (MovieItem) -> Unit = {},
     // (url, startPos, lastEp, sources, season, episode, episodeTotal)
     // season/episode/episodeTotal != 0 habilitam os botões anterior/próximo episódio no player.
-    onPlayDirect: (String, Long, String, List<MoviePlayerSource>, Int, Int, Int) -> Unit = { _, _, _, _, _, _, _ -> },
+    onPlayDirect: (String, Long, String, List<MoviePlayerSource>, Int, Int, Int, Boolean) -> Unit = { _, _, _, _, _, _, _, _ -> },
     viewModel: MovieDetailViewModel = hiltViewModel(),
 ) {
     // Passa o item completo (título/poster/ano/tipo) p/ a ViewModel poder salvar na
@@ -119,7 +119,7 @@ fun MovieDetailScreen(
     val playerSources = primary.playerSources
     // Clique numa fonte: toca no ExoPlayer.
     fun playStremio(s: com.joabtv.app.data.remote.StremioStream) {
-        viewModel.recordPlayback(); onPlayDirect(s.url, 0, "", playerSources.sortedByDescending { it.stream == s }, 0, 0, 0)
+        viewModel.recordPlayback(); onPlayDirect(s.url, 0, "", playerSources.sortedByDescending { it.stream == s }, 0, 0, 0, true)
     }
 
     val title       = state.item?.title ?: state.series?.title ?: item.title
@@ -130,6 +130,7 @@ fun MovieDetailScreen(
     val genres      = state.item?.genres ?: state.series?.genres ?: item.genres
     val certification = state.item?.certification ?: state.series?.certification ?: ""
     val isSeries    = item.type == MediaType.SERIES
+    val tvMode      = com.joabtv.app.ui.common.LocalIsTv.current
     val matchPct    = (rating * 10).toInt()
 
     // Seasons info
@@ -315,10 +316,10 @@ fun MovieDetailScreen(
                             ),
                     )
 
-                    // Top bar: voltar + lista (glass circles) — abaixo da barra de status
-                    // Na TV o Voltar do controle e o botão salvar da fileira de ações bastam.
-                    // A barra sai do caminho do foco e o controle começa no Assistir.
-                    val tvMode = com.joabtv.app.ui.common.LocalIsTv.current
+                    // Barra de cima, voltar e calendário (círculos de vidro) abaixo da barra de status. O marcador da lista fica só na
+                    // fileira de ações, e o canto é do calendário, que só aparece com o título ainda por lançar.
+                    // Na TV o Voltar do controle e a fileira de ações bastam. A barra sai do caminho do foco e o controle começa no
+                    // Assistir, então lá o calendário fica na fileira.
                     Row(
                         Modifier
                             .then(if (tvMode) Modifier.focusProperties { canFocus = false } else Modifier)
@@ -334,12 +335,9 @@ fun MovieDetailScreen(
                             iconTint = TextPrimary,
                             contentDescription = "Voltar",
                         )
-                        GlassCircleButton(
-                            icon = if (state.isSaved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                            onClick = { viewModel.toggleSave() },
-                            iconTint = if (state.isSaved) Accent else TextPrimary,
-                            contentDescription = if (state.isSaved) "Salvo" else "Minha lista",
-                        )
+                        if (state.calendarOffer && !tvMode) {
+                            com.joabtv.app.ui.calendar.CalendarDetailButton(item.copy(title = title, backdropUrl = backdropUrl, year = year), size = 48.dp)
+                        }
                     }
 
                     // Bottom content: eyebrow + título + meta
@@ -512,6 +510,10 @@ fun MovieDetailScreen(
                             saved = state.isSaved,
                             onClick = { viewModel.toggleSave() },
                         )
+                        // Calendário de lançamentos. No celular fica no canto do herói, aqui só na TV, onde a barra de cima não recebe foco.
+                        if (state.calendarOffer && tvMode) {
+                            com.joabtv.app.ui.calendar.CalendarDetailButton(item.copy(title = title, backdropUrl = backdropUrl, year = year))
+                        }
                     }
 
                     // Série terminada → "Próximo seriado" (abre a 1ª série relacionada).
@@ -780,7 +782,7 @@ fun MovieDetailScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         items(state.related, key = { it.tmdbId }) { rel ->
-                            com.joabtv.app.ui.common.PosterCard(item = rel, onClick = { onRelatedClick(rel) }, modifier = Modifier.width(com.joabtv.app.ui.common.posterWidth()))
+                            com.joabtv.app.ui.common.PosterCard(item = rel, onClick = { onRelatedClick(rel) }, modifier = Modifier.width(com.joabtv.app.ui.common.posterWidth()), screen = com.joabtv.app.data.poster.PosterLook.DETAILS)
                         }
                     }
                 }
@@ -807,7 +809,7 @@ fun MovieDetailScreen(
                     onPlayDirect(
                         s.url, 0, "T$season:E$episode",
                         state.episodeStremioStreams.sortedByDescending { it == s }.map { MoviePlayerSource(it.label, it.url, addon = it.addon, stream = it) },
-                        season, episode, state.seasons[season]?.size ?: 0,
+                        season, episode, state.seasons[season]?.size ?: 0, true,
                     )
                 },
                 isDownloadable = { viewModel.isDownloadable(it) },
@@ -883,7 +885,7 @@ private fun PersonFilmographySheet(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     gridItems(items, key = { it.tmdbId }) { m ->
-                        com.joabtv.app.ui.common.PosterCard(item = m, onClick = { onItemClick(m) }, typeBadge = true)
+                        com.joabtv.app.ui.common.PosterCard(item = m, onClick = { onItemClick(m) }, typeBadge = true, screen = com.joabtv.app.data.poster.PosterLook.DETAILS)
                     }
                 }
             }

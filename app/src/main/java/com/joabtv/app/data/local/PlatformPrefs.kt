@@ -63,11 +63,13 @@ internal val SCOPED_KEYS = listOf(
     "stremio_addons_v2", "addon_meta_v1", "home_auto_on_v1", "jotv_catalog_on", "intro_marks_v1", "pref_forced_subs",
     "pref_tracker_sessions",
     "history_hidden_v1",
+    "calendar_v1",
     "watched_movies_v1",
     "recent_searches", "ext_audio_v1", "home_catalogs_v1", "sub_size", "sub_bg",
     "pref_audio", "pref_max_quality", "pref_hero_trailer", "trakt_v1",
     "home_layout_v1", "home_hero_v1", "pref_subtitle_on", "pref_sub_lang", "collections_v1",
     "pref_theme", "pref_motion", "pref_menu_style", "pref_menu_addons", "pref_ui_size", "home_keep_v1", "home_seen_v1", "import_log_v1", "pref_auto_switch", "pref_source_timeout", "pref_auto_upgrade", "pref_debrid_cached_only", "pref_simkl_token", "pref_mdblist_key", "pref_wetrakr_key", "pref_publicmetadb_key", "pref_poster_template",
+    "pref_poster_look", "pref_nuvio_keep", "pref_nuvio_keep_ask", "pref_nuvio_sugg_off",
 )
 
 @Singleton
@@ -345,6 +347,7 @@ class PlatformPrefs @Inject constructor(
         _addons.value = addonEntriesOf(_profileId.value)
         _catalogOn.value = prefs.getBoolean(sk("jotv_catalog_on"), true)
         _addonMeta.value = HomeLayout.decodeAddons(prefs.getString(sk("addon_meta_v1"), null))
+        _simklLibrary.value = prefs.getString(sk("simkl_library_v1"), "").orEmpty()
         refreshLayout()
         dataListeners.forEach { runCatching { it() } }
     }
@@ -812,6 +815,16 @@ class PlatformPrefs @Inject constructor(
     private val _addonMeta = MutableStateFlow(HomeLayout.decodeAddons(prefs.getString(sk("addon_meta_v1"), null)))
     val addonMetaFlow: StateFlow<Map<String, CachedAddon>> = _addonMeta.asStateFlow()
 
+    // ── Biblioteca do Simkl (status de cada título), por perfil. SimklLibrary lê e escreve o texto. ──
+    private val _simklLibrary = MutableStateFlow(prefs.getString(sk("simkl_library_v1"), "").orEmpty())
+    val simklLibraryFlow: StateFlow<String> = _simklLibrary.asStateFlow()
+
+    /** Guarda a biblioteca do perfil. Só o perfil ativo mexe no que a tela vê. */
+    fun setSimklLibrary(json: String, profileId: String = _profileId.value) {
+        prefs.edit().putString(keyFor("simkl_library_v1", profileId), json).apply()
+        if (profileId == _profileId.value) _simklLibrary.value = json
+    }
+
     private fun addonMetaOf(profileId: String): Map<String, CachedAddon> =
         if (sharesWithActive(profileId, ProfileCategory.ADDONS)) _addonMeta.value
         else HomeLayout.decodeAddons(prefs.getString(keyFor("addon_meta_v1", profileId), null))
@@ -869,9 +882,9 @@ class PlatformPrefs @Inject constructor(
     /** Coleções de um perfil qualquer (a importação para outro perfil lê e grava por aqui). */
     fun collectionsOf(profileId: String): List<com.joabtv.app.data.collections.MediaCollection> = readCollections(profileId)
 
-    fun saveCollections(list: List<com.joabtv.app.data.collections.MediaCollection>, profileId: String = _profileId.value) {
+    fun saveCollections(list: List<com.joabtv.app.data.collections.MediaCollection>, profileId: String = _profileId.value, live: Boolean = true) {
         prefs.edit().putString(keyFor("collections_v1", profileId), com.joabtv.app.data.collections.CollectionsJson.encode(list)).apply()
-        refreshLayout()
+        if (live) refreshLayout()
     }
 
     private val _homeLayout = MutableStateFlow(computeLayout())
@@ -980,9 +993,18 @@ class PlatformPrefs @Inject constructor(
     }
 
     /** Fileiras da Início de um perfil qualquer, na ordem dele (a importação conta as fileiras novas por aqui). */
-    fun homeLayoutOf(profileId: String): List<HomeRowPref> = if (profileId == _profileId.value) homeLayout else computeLayout(profileId)
+    fun homeLayoutOf(profileId: String, fresh: Boolean = false): List<HomeRowPref> = if (profileId == _profileId.value && !fresh) homeLayout else computeLayout(profileId, fresh)
 
-    private fun computeLayout(profileId: String = _profileId.value): List<HomeRowPref> {
+    /** Grava a Início inteira de um perfil qualquer (a Início da Nuvio aplica no perfil de destino). */
+    fun saveHomeLayoutOf(list: List<HomeRowPref>, profileId: String, live: Boolean = true) { prefs.edit().putString(keyFor("home_layout_v1", profileId), HomeLayout.encode(list)).apply(); if (live) refreshLayout() }
+
+    /** Liga ou desliga o catálogo JOTV fixo de um perfil qualquer. */
+    fun setCatalogOnOf(on: Boolean, profileId: String, live: Boolean = true) { prefs.edit().putBoolean(keyFor("jotv_catalog_on", profileId), on).apply(); if (live && sharesWithActive(profileId, ProfileCategory.CATALOG)) _catalogOn.value = on }
+
+    /** Relê o que o perfil ativo guarda (o sync automático grava sem refazer a Início que está na tela). */
+    fun reloadProfileData() = dataChanged()
+
+    private fun computeLayout(profileId: String = _profileId.value, fresh: Boolean = false): List<HomeRowPref> {
         val entries = addonEntriesOf(profileId)
         val meta = addonMetaOf(profileId)
         val available = entries.flatMap { e ->
@@ -990,7 +1012,7 @@ class PlatformPrefs @Inject constructor(
             val m = meta[base] ?: return@flatMap emptyList()
             m.catalogs.map { c -> HomeCatalogRef(base, c.type, c.id, c.name, m.name) }
         }
-        val cols = if (profileId == _profileId.value) _collections.value else readCollections(profileId)
+        val cols = if (profileId == _profileId.value && !fresh) _collections.value else readCollections(profileId)
         val saved = HomeLayout.decode(prefs.getString(keyFor("home_layout_v1", profileId), null)) ?: HomeLayout.default(readHomeCatalogs(profileId))
         return HomeLayout.normalize(saved, entries.mapTo(HashSet()) { baseOf(it.url) }, available, autoOnBasesOf(profileId), cols, keepOrphans = true)
     }

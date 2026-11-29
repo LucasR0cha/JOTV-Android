@@ -78,6 +78,19 @@ class CollectionSourceResolver @Inject constructor(
         return Page(items, next.skip.takeIf { next.more }, paging = next)
     }
 
+    /**
+     * Nome do catálogo de uma fonte de addon, para a aba e a fileira da pasta. Vale o cache da Início e, quando ele não
+     * sabe (cache antigo sem id, catálogo que exige gênero), o manifest inteiro. Null quando não acha.
+     */
+    suspend fun catalogName(s: CollectionSource): String? {
+        val base = addonBase(s.addonId.orEmpty()) ?: return null
+        val type = s.type.orEmpty()
+        val id = s.catalogId.orEmpty()
+        prefs.addonMetaFlow.value[base]?.catalogs?.firstOrNull { it.id == id && it.type == type }?.let { return it.name }
+        val url = prefs.addons.value.firstOrNull { AddonLinks.baseOf(it.url) == base }?.url ?: return null
+        return stremio.catalogName(url, type, id)
+    }
+
     /** Base do addon instalado e ligado com esse id de manifest (é o que o JSON do Nuvio guarda). */
     private suspend fun addonBase(addonId: String): String? {
         if (addonId.isBlank()) return null

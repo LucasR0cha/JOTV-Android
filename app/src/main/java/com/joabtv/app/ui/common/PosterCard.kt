@@ -86,6 +86,13 @@ val LocalPosterQuality = staticCompositionLocalOf<State<Map<String, SourceQualit
 /** Modelo de URL do pôster do perfil, lido uma vez na raiz do app. Vazio é desligado. Nunca vai para o item. */
 val LocalPosterTemplate = staticCompositionLocalOf { "" }
 
+/** Telas do modelo e estilo do cartão do perfil (vindos da Nuvio), lidos uma vez na raiz do app. */
+val LocalPosterLook = staticCompositionLocalOf { com.joabtv.app.data.poster.PosterLook() }
+
+/** Canto do cartão de pôster. O perfil pode trocar pelo estilo da Nuvio (0 a 28). */
+@Composable
+fun posterCorner(): Dp = LocalPosterLook.current.radius.takeIf { it >= 0 }?.dp ?: 14.dp
+
 /** Largura de um cartão de forma [shape] a partir da largura do retrato (poster, landscape ou square). */
 fun Dp.forShape(shape: String): Dp = this * PosterTemplate.widthFactor(shape)
 
@@ -223,9 +230,11 @@ fun PosterCard(
     onLongClick: (() -> Unit)? = null,
     /** Forma da fileira ou da grade (poster, landscape ou square). Nulo usa a do próprio título. */
     posterShape: String? = null,
+    /** Tela do modelo de pôster (home, library, search, details ou collections, ver PosterLook). */
+    screen: String = com.joabtv.app.data.poster.PosterLook.HOME,
 ) {
     val shape = posterShape ?: item.posterShape
-    val art = rememberPosterArt(item, shape)
+    val art = rememberPosterArt(item, shape, screen)
     val visual = rememberPosterVisual(item, badge, typeBadge, showTag, plain = art.plain)
     val unit = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f).dp
     Column(modifier) {
@@ -242,6 +251,7 @@ fun PosterCard(
             imageBottom = if (art.plain) 0.dp else unit * 22,
             onImage = visual.onImage,
             onImageError = art.onError,
+            cornerRadius = posterCorner(),
         ) {
             PosterDecorations(item, visual, unit = unit, plain = art.plain)
         }
@@ -256,8 +266,9 @@ fun PosterCard(
 internal class PosterArt(val url: String?, val plain: Boolean, val onError: (() -> Unit)?)
 
 @Composable
-internal fun rememberPosterArt(item: MovieItem, shape: String): PosterArt {
-    val template = LocalPosterTemplate.current
+internal fun rememberPosterArt(item: MovieItem, shape: String, screen: String = com.joabtv.app.data.poster.PosterLook.HOME): PosterArt {
+    // Tela desligada no perfil fica com a arte própria do título.
+    val template = if (LocalPosterLook.current.templateOn(screen)) LocalPosterTemplate.current else ""
     val base = remember(item.tmdbId, item.type, item.posterUrl, item.backdropUrl, item.sourceId, item.imdbId, template, shape) {
         PosterTemplate.artFor(item, template, shape)
     }

@@ -395,6 +395,16 @@ class StremioAddonService @Inject constructor(
         runCatching { AddonLinks.collectionCatalogs(com.google.gson.JsonParser.parseString(body).asJsonObject) }.getOrDefault(emptyList())
     }
 
+    /** Nome de um catálogo no manifest do addon. Lê o manifest inteiro, sem o filtro do cache da Início. */
+    suspend fun catalogName(manifestUrl: String, type: String, id: String): String? = withContext(Dispatchers.IO) {
+        val url = normalizeManifestUrl(manifestUrl)
+        if (url.isBlank()) return@withContext null
+        val body = runCatching {
+            client.newCall(Request.Builder().url(url).build()).execute().use { if (it.isSuccessful) it.body?.string() else null }
+        }.getOrNull() ?: return@withContext null
+        runCatching { AddonLinks.catalogName(com.google.gson.JsonParser.parseString(body).asJsonObject, type, id) }.getOrNull()
+    }
+
     private val discoverCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<AddonCatalogOption>>>()
 
     /**

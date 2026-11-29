@@ -196,6 +196,13 @@ fun partSummary(p: ImportPart, r: PartRecord): PartSummary {
             if (r.n > 0) PartSummary(Mark.OK, countOf(r.n, "coleção", "coleções")) else PartSummary(Mark.NONE, "A conta não tem coleções")
         ImportPart.DEBRID ->
             if (r.label.isNotBlank()) PartSummary(Mark.OK, "Debrid conectado (${r.label})") else PartSummary(Mark.NONE, "A conta não tem chave de debrid")
+        ImportPart.HOME ->
+            if (r.n > 0) PartSummary(
+                Mark.OK, com.joabtv.app.data.accounts.NuvioHome.summary(r.n, r.rows),
+                if (r.skip > 0) "${r.skip} sem par neste aparelho" else "",
+            ) else PartSummary(Mark.NONE, "A conta não tem Início montada")
+        ImportPart.POSTERS ->
+            if (r.n > 0) PartSummary(Mark.OK, "Modelo de pôster ligado") else PartSummary(Mark.NONE, "Sem modelo de pôster na conta")
     }
 }
 

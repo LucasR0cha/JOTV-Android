@@ -213,6 +213,7 @@ fun TvTextPrompt(
     onDismiss: () -> Unit,
     maxLength: Int = 20,
     okLabel: String = "Salvar",
+    placeholder: String = "Nome do perfil",
 ) {
     var value by remember { mutableStateOf(initial) }
     val first = remember { FocusRequester() }
@@ -228,7 +229,7 @@ fun TvTextPrompt(
                 contentAlignment = Alignment.CenterStart,
             ) {
                 Text(
-                    value.ifEmpty { "Nome do perfil" } + if (value.isEmpty()) "" else "|",
+                    value.ifEmpty { placeholder } + if (value.isEmpty()) "" else "|",
                     color = if (value.isEmpty()) TextTertiary else TextPrimary, fontSize = 18.sp, fontFamily = Inter, maxLines = 1,
                 )
             }

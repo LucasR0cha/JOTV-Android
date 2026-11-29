@@ -35,6 +35,9 @@ import com.joabtv.app.ui.common.SidePanel
 import com.joabtv.app.ui.theme.*
 import kotlin.math.roundToInt
 
+/** Largura do painel de Melhorar imagem no celular. O aviso do player tira o mesmo espaço da direita, para não ficar atrás dele. */
+internal val ImagePanelWidth = 400.dp
+
 /**
  * Painel de Melhorar imagem do player no celular. Escolhas prontas em cima, o Upscaler no meio e os quatro ajustes embaixo, com o
  * resultado na hora. Entra pela direita e deixa a imagem à vista, porque é nela que se vê o que mudou. Cada ajuste é uma linha só
@@ -54,7 +57,7 @@ internal fun PlayerImagePanel(
     // O aviso do fim só aparece com altura de sobra. No celular deitado cada linha conta.
     val roomy = LocalConfiguration.current.screenHeightDp >= 480
     SidePanel(
-        title = "Melhorar imagem", onDismiss = onClose, width = 400.dp, lightScrim = true,
+        title = "Melhorar imagem", onDismiss = onClose, width = ImagePanelWidth, lightScrim = true,
         // A linha de baixo do título só aparece no HDR. No celular deitado cada linha conta, e as barras precisam caber.
         sub = if (hdr) "Vídeo HDR. A melhoria fica desligada nele para não estragar as cores." else null,
         subColor = Accent,

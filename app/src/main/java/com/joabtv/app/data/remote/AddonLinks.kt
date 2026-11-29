@@ -177,6 +177,15 @@ object AddonLinks {
     }
 
     /**
+     * Nome de um catálogo do manifest, de qualquer tipo e com qualquer filtro. O cache da Início só guarda os
+     * catálogos que abrem sem filtro, e a fileira de uma pasta de coleção pode apontar para um que ficou de fora.
+     * Null quando o manifest não tem o catálogo ou ele não tem nome.
+     */
+    fun catalogName(manifest: JsonObject, type: String, id: String): String? =
+        manifest.arr("catalogs")?.firstNotNullOfOrNull { el -> el.obj()?.takeIf { it.str("id") == id && it.str("type") == type } }
+            ?.str("name")?.ifBlank { null }
+
+    /**
      * Catálogos de filme e série da aba Descobrir, com os filtros que o manifest declara. Cada extra
      * com lista de opções (gênero, ano, o que o addon inventar) vira um filtro. Catálogo que exige um
      * extra sem opções, como a busca, fica de fora. Aceita também o formato antigo do manifest

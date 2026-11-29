@@ -67,7 +67,7 @@ class CatalogModelTest {
         val v = nuvio(AccountSnap())
         assertNull(v.tag)
         assertEquals(listOf("Entrar com o celular", "Usar e-mail e senha"), v.acts.map { it.label })
-        assertEquals(listOf("Traz nome, foto, addons, plugins, Minha Lista, progresso, coleções e debrid"), v.lines)
+        assertTrue(v.lines.single().startsWith("Traz nome, foto, addons") && "BingeCat" in v.lines.single())
         assertEquals(listOf("Traz addons, Minha Lista e progresso"), accountView(Account.STREMIO, AccountSnap(), null, null, now, utc).lines)
         assertFalse(v.pending)
     }
@@ -92,7 +92,7 @@ class CatalogModelTest {
     fun `trazendo trava o botao e mostra a parte da vez`() {
         val run = ImportRun(ImportPart.entries, index = 4)
         val v = nuvio(signed, allOk, run)
-        assertEquals("Trazendo coleções, 5 de 6 partes", v.lines.last())
+        assertEquals("Trazendo coleções, 5 de 8 partes", v.lines.last())
         assertTrue(v.acts[0].busy)
         assertEquals("Trazendo…", v.acts[0].label)
         assertTrue(v.acts[1].blocked)

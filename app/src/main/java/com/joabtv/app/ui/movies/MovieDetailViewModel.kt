@@ -2,6 +2,8 @@ package com.joabtv.app.ui.movies
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.joabtv.app.data.calendar.CalendarEngine
+import com.joabtv.app.data.calendar.CalendarRepository
 import com.joabtv.app.data.local.PlatformPrefs
 import com.joabtv.app.data.remote.TmdbApiService
 import com.joabtv.app.data.remote.dto.bestLogoUrl
@@ -47,11 +49,15 @@ class MovieDetailViewModel @Inject constructor(
         if (!debrid.settings.value.hideUncached || debrid.active() == null) list
         else list.filterNot { st.debridCached[it.url] == false }
 
-    /**
-     * Índice da fonte do Assistir dentro de [UiState.stremioStreams]. Melhor resolução que
-     * respondeu rápido, no idioma da primeira, fugindo de fonte morta e de outro filme.
-     */
-    fun bestSourceIndex(): Int = com.joabtv.app.data.remote.bestIndex(_uiState.value.movieFacts(), prefs.maxQuality)
+    /** Índice da fonte do Assistir dentro da lista exibida no detalhe. */
+    fun bestSourceIndex(state: UiState, preferUrl: String, early: Boolean): Int =
+        com.joabtv.app.data.remote.bestIndex(state.movieFacts(), prefs.maxQuality, prefs.audioPref, preferUrl, early = early) { i ->
+            val source = state.stremioStreams[i]
+            debrid.allowsAutomatic(
+                source.url, source.nzbUrl.takeIf { it.isNotBlank() } ?: com.joabtv.app.data.remote.nzbLink(source.url),
+                0, 0, prefs.debridCachedOnly, source.name,
+            )
+        }
 
     /** Extrai o stream do trailer (YouTube) p/ o ExoPlayer — toca até com embed bloqueado. null = falhou. */
     suspend fun trailerStream(): com.joabtv.app.data.remote.YoutubeTrailer.TrailerStream? {
@@ -137,6 +143,8 @@ class MovieDetailViewModel @Inject constructor(
         val debridCached: Map<String, Boolean> = emptyMap(),
         /** Sigla do debrid em uso ("RD", "TB", "PM"). */
         val debridTag: String = "",
+        /** O detalhe oferece o botão do calendário? Só depois de o TMDB responder e com algo por vir, título já lançado fica sem ele. */
+        val calendarOffer: Boolean = false,
     ) {
         /** Fontes com o resultado do teste. [runtime] 0 desliga a checagem de outro filme. */
         fun factsOf(streams: List<com.joabtv.app.data.remote.StremioStream>, runtime: Int) = streams.map {
@@ -305,7 +313,8 @@ class MovieDetailViewModel @Inject constructor(
                 // Mostra o filme JÁ (hero). As fontes dos addons entram conforme chegam.
                 val trailer = detailDto?.videos.bestTrailerKey()
                 val trailers = detailDto?.videos.trailerKeys()
-                _uiState.update { it.copy(item = detail, runtimeMin = detailDto?.runtime ?: 0, cast = castList, related = relatedList, trailerKey = trailer, trailerKeys = trailers, isLoading = false) }
+                val calendarOffer = detailDto?.let { CalendarEngine.detailOffer(it, CalendarRepository.today()) } ?: false
+                _uiState.update { it.copy(item = detail, runtimeMin = detailDto?.runtime ?: 0, cast = castList, related = relatedList, trailerKey = trailer, trailerKeys = trailers, calendarOffer = calendarOffer, isLoading = false) }
 
                 // Franquia (Harry Potter, Velozes…): carrega em paralelo e ordena por data de
                 // lançamento, que é a ordem cronológica que o usuário espera assistir.
@@ -376,9 +385,11 @@ class MovieDetailViewModel @Inject constructor(
                     .filterNot { it.adult }.map { it.toMovieItem() }.take(20)
                 val trailer = detailDto?.videos.bestTrailerKey()
                 val trailers = detailDto?.videos.trailerKeys()
+                val calendarOffer = detailDto?.let { CalendarEngine.detailOffer(it, CalendarRepository.today()) } ?: false
                 _uiState.update { state ->
                     state.copy(
                         series = seriesDetail,
+                        calendarOffer = calendarOffer,
                         cast = castList,
                         related = relatedList,
                         trailerKey = trailer,

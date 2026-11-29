@@ -217,57 +217,46 @@ data class SourceFacts(
 private val USENET_TEXT = Regex("""\busenet\b|\beasynews\b|\bnzb\b""", RegexOption.IGNORE_CASE)
 private val USENET_URL = Regex("""^nzb:|^usenet:|\.nzb(\?|$)""", RegexOption.IGNORE_CASE)
 
-/**
- * Fonte do Assistir. No idioma da primeira da lista (que já vem na ordem dos addons), entre as
- * que responderam em até 2,5 s, a de maior resolução respeitando [maxQuality] (0 = sem limite),
- * desempate pela mais rápida. Fonte morta ou de outro filme só entra se não sobrar nada.
- */
-fun bestIndex(list: List<SourceFacts>, maxQuality: Int = 0): Int {
-    val cands = list.indices.filter { !list[it].wrongTitle && !list[it].dead }
-    if (cands.isEmpty()) return list.indexOfFirst { !it.wrongTitle }.coerceAtLeast(0)
-    val lang = list[cands[0]].lang
-    val cap = if (maxQuality > 0) maxQuality else Int.MAX_VALUE
-    // P2P acima de 1080p é arquivo enorme que engasga em TV box, fica atrás e desempata por seeders.
-    // Torrent pronto no debrid conta como fonte rápida (o serviço entrega na hora).
-    val byKey = compareBy<SourceFacts>(
-        { if (it.debrid >= 2 || (it.probe != null && it.probe.ms <= 2500)) 1 else 0 },
-        { if (it.rank > cap) -1 else if (it.p2p && it.rank > 1080) 1 else it.rank },
-        { if (TorrentMagnet.isMagnet(it.url)) TorrentMagnet.seeders(it.label) else 0 },
-        { -(it.probe?.ms ?: 99_999L) },
-    )
-    var best = cands[0]
-    for (i in cands) if (list[i].lang == lang && byKey.compare(list[i], list[best]) > 0) best = i
-    return best
-}
-
-/**
- * Outro espelho da fonte atual. Mesmo addon, mesmo idioma e mesma resolução (10% de folga, e
- * resolução desconhecida de um dos lados conta como igual), ainda não tentado. -1 se não houver.
- */
-fun sameMirror(list: List<SourceFacts>, cur: Int, tried: Set<String>): Int {
-    val c = list.getOrNull(cur) ?: return -1
-    list.forEachIndexed { i, s ->
-        if (i == cur || s.url in tried || s.dead || s.wrongTitle || !s.url.startsWith("http")) return@forEachIndexed
-        if (!s.addon.equals(c.addon, true) || s.lang != c.lang) return@forEachIndexed
-        val hs = s.rank; val hc = c.rank
-        if (hs == 0 || hc == 0 || abs(hs - hc) <= max(hs, hc) * 0.1) return i
+/** Ordena as fontes elegíveis sem consultar a rede ou abrir arquivos no debrid. */
+fun bestIndex(
+    list: List<SourceFacts>,
+    maxQuality: Int = 0,
+    audio: String = "any",
+    preferUrl: String = "",
+    preferredAddon: String = "",
+    preferredQuality: Int = 0,
+    failedAddons: Set<String> = emptySet(),
+    early: Boolean = false,
+    allow: (Int) -> Boolean = { true },
+): Int {
+    fun qualityScore(s: SourceFacts) = when {
+        maxQuality <= 0 -> 0
+        s.rank > maxQuality -> 2
+        s.rank == 0 -> 1
+        else -> 0
     }
-    return -1
-}
-
-/**
- * Próxima fonte ainda não tentada, na ordem da lista. Primeiro as que estão vivas, não são de
- * outro filme e não vêm de addon que acabou de falhar (os servidores de um addon caem juntos).
- * Depois qualquer uma que não seja de outro filme e, por último, o que sobrar. -1 se acabou.
- */
-fun nextIndex(list: List<SourceFacts>, tried: Set<String>, failedAddons: Set<String>): Int {
-    val passes = listOf<(SourceFacts) -> Boolean>(
-        { !it.wrongTitle && !it.dead && it.addon !in failedAddons },
-        { !it.wrongTitle },
-        { true },
+    fun audioScore(s: SourceFacts) = when {
+        audio == "any" || s.lang == audio -> 0
+        s.lang.isBlank() -> 1
+        else -> 2
+    }
+    val byKey = compareBy<SourceFacts>(
+        ::qualityScore,
+        ::audioScore,
+        { if (it.url == preferUrl) 0 else 1 },
+        { if (it.addon in failedAddons) 1 else 0 },
+        { if (it.debrid >= 2 || (it.probe != null && it.probe.ms <= 2500)) 0 else if (it.p2p || it.isUsenet) 2 else 1 },
+        { if (preferredAddon.isNotBlank() && it.addon.equals(preferredAddon, true)) 0 else 1 },
+        { if (preferredQuality > 0 && it.rank == preferredQuality) 0 else 1 },
+        { if (it.p2p && it.rank > 1080) -1 else -it.rank },
+        { if (it.p2p) -TorrentMagnet.seeders(it.label) else 0 },
+        { it.probe?.ms ?: 99_999L },
     )
-    for (p in passes) list.forEachIndexed { i, s -> if (s.url !in tried && p(s)) return i }
-    return -1
+    return list.indices.asSequence().filter { i ->
+        val s = list[i]
+        !s.dead && !s.wrongTitle && allow(i) &&
+            (!early || (qualityScore(s) == 0 && audioScore(s) == 0 && (!s.p2p && !s.isUsenet || s.debrid >= 2)))
+    }.minWithOrNull { i, j -> byKey.compare(list[i], list[j]) } ?: -1
 }
 
 // ── Teste das fontes pela rede ────────────────────────────────────────────────

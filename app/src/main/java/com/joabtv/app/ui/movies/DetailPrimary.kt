@@ -26,8 +26,7 @@ internal class DetailPrimary(
 /**
  * Há progresso salvo para retomar? A posição fica entre 10 s e 95% da duração. Na série a fonte salva não é exigida, desde
  * que o episódio esteja gravado. Progresso que veio de outro aparelho (Nuvio, Stremio, Trakt) chega sem fonte e o card do
- * episódio já mostra Vendo, então o botão tem de dizer Continuar do mesmo jeito. No filme a fonte salva segue valendo,
- * porque é ela que prova que não é outro filme de nome parecido.
+ * episódio já mostra Vendo, então o botão tem de dizer Continuar do mesmo jeito.
  */
 internal fun canResumePlayback(
     isSeries: Boolean, hasSavedSource: Boolean, season: Int, episode: Int, positionMs: Long, durationMs: Long,
@@ -40,7 +39,7 @@ internal fun rememberDetailPrimary(
     state: MovieDetailViewModel.UiState,
     viewModel: MovieDetailViewModel,
     onPlayEpisode: (Int, Int, Int, Int) -> Unit,
-    onPlayDirect: (String, Long, String, List<MoviePlayerSource>, Int, Int, Int) -> Unit,
+    onPlayDirect: (String, Long, String, List<MoviePlayerSource>, Int, Int, Int, Boolean) -> Unit,
 ): DetailPrimary {
     val isSeries = item.type == MediaType.SERIES
     val playerSources = state.stremioStreams.map { MoviePlayerSource(it.label, it.url, addon = it.addon, stream = it) }
@@ -70,17 +69,16 @@ internal fun rememberDetailPrimary(
         if (w > 1 && state.seasons[w] == null) viewModel.loadSeason(item.tmdbId, w)
     }
 
-    // Só libera com detalhe, addons e histórico prontos. Sem isso o Continuar saía com a lista
-    // de fontes pela metade e o player gravava posição 0 por cima do progresso real.
-    val ready = !state.sourcesLoading && !state.stremioLoading && state.resumeLoaded
-    // Todas as fontes testadas são de outro filme com nome parecido. Sem retomada, não toca.
-    val onlyWrongTitle = !isSeries && ready && state.allWrongTitle && !canResume
-    val enabled = ready && hasAnySource && !onlyWrongTitle
+    val loading = state.sourcesLoading || state.stremioLoading
+    val movieIndex = if (isSeries || !state.resumeLoaded) -1
+        else viewModel.bestSourceIndex(state, if (canResume) state.resumeSourceUrl else "", early = loading)
+    val ready = state.resumeLoaded && (!loading || movieIndex >= 0)
+    val enabled = ready && hasAnySource && (isSeries || movieIndex >= 0)
 
     val label = when {
         !ready -> "Carregando fontes…"
         !hasAnySource -> "Indisponível"
-        onlyWrongTitle -> "Só achei outro filme"
+        !isSeries && movieIndex < 0 -> if (state.allWrongTitle) "Só achei outro filme" else "Escolha uma fonte"
         nextEpisodeInSeason > 0 -> "Próximo episódio · T$histSeason:E$nextEpisodeInSeason"
         nextSeasonNumber > 0 -> "Próxima temporada · T$nextSeasonNumber"
         canResume -> {
@@ -105,20 +103,11 @@ internal fun rememberDetailPrimary(
             onPlayEpisode(item.tmdbId, nextSeasonNumber, ep.episodeNumber, eps.size)
             return
         }
-        if (canResume) {
-            val total = if (histSeason > 0) state.seasons[histSeason]?.size ?: 0 else 0
-            if (!hasSavedSource) {
-                // Sem fonte salva (progresso que veio de outro aparelho). O player abre o episódio, acha as fontes sozinho e
-                // retoma do tempo salvo. Passa pelo mesmo caminho da fonte salva e não marca o episódio como visto ao clicar.
-                onPlayDirect("", state.resumePositionMs, state.resumeLastEpisode, emptyList(), histSeason, histEpisode, total)
-                return
-            }
-            // A fonte salva PRECISA estar na lista do player, senão ele acha que toca a fonte 0
-            // e a troca automática pula para outra coisa.
-            val saved = playerSources.any { it.url == state.resumeSourceUrl }
-            val sources = if (saved) playerSources
-                else listOf(MoviePlayerSource("Fonte salva", state.resumeSourceUrl)) + playerSources
-            onPlayDirect(state.resumeSourceUrl, state.resumePositionMs, state.resumeLastEpisode, sources, histSeason, histEpisode, total)
+        if (canResume && isSeries) {
+            onPlayDirect(
+                state.resumeSourceUrl, state.resumePositionMs, state.resumeLastEpisode, emptyList(),
+                histSeason, histEpisode, epsInHistSeason, false,
+            )
             return
         }
         if (isSeries) {
@@ -127,8 +116,8 @@ internal fun rememberDetailPrimary(
             if (ep != null) onPlayEpisode(item.tmdbId, ep.seasonNumber, ep.episodeNumber, state.seasons[ep.seasonNumber]?.size ?: 0)
             return
         }
-        val first = playerSources.getOrNull(viewModel.bestSourceIndex()) ?: return
-        onPlayDirect(first.url, 0, "", playerSources, 0, 0, 0)
+        val first = playerSources.getOrNull(movieIndex) ?: return
+        onPlayDirect(first.url, if (canResume) state.resumePositionMs else 0, "", playerSources, 0, 0, 0, false)
     }
 
     return DetailPrimary(

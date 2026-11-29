@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.*
@@ -66,6 +67,7 @@ private sealed class MoviesRoute(val route: String) {
     object AddonStore : MoviesRoute("movies_addon_store")
     object MinhaLista : MoviesRoute("movies_minha_lista")
     object Descobrir : MoviesRoute("movies_descobrir")
+    object Calendar : MoviesRoute("movies_calendar")
     object Downloads : MoviesRoute("movies_downloads")
     object Profiles : MoviesRoute("movies_profiles")
     object HomeCustomize : MoviesRoute("movies_home_customize")
@@ -73,6 +75,7 @@ private sealed class MoviesRoute(val route: String) {
     object Accounts : MoviesRoute("movies_accounts")
     object Live : MoviesRoute("movies_live")
     object LiveSources : MoviesRoute("movies_live_sources")
+    object LiveGuide : MoviesRoute("movies_live_guide")
     object LivePlayer : MoviesRoute("movies_live_player/{id}") {
         fun create(id: String) = "movies_live_player/" + android.net.Uri.encode(id)
     }
@@ -106,6 +109,7 @@ private data class PlayerData(
     val season: Int = 0, val episode: Int = 0, val episodeTotal: Int = 0,
     // Todas as fontes do filme/episódio — p/ trocar dentro do player
     val sources: List<MoviePlayerSource> = emptyList(),
+    val manual: Boolean = false,
 )
 private val playerCache = mutableMapOf<Int, PlayerData>()
 private var playerIdCounter = 0
@@ -132,6 +136,7 @@ fun MoviesNavigation(
         currentRoute == MoviesRoute.Debrid.route ||
         currentRoute == MoviesRoute.Accounts.route ||
         currentRoute == MoviesRoute.LiveSources.route ||
+        currentRoute == MoviesRoute.LiveGuide.route ||
         currentRoute?.startsWith("movies_live_player") == true
     val isPlayerRoute = currentRoute?.startsWith("movies_player") == true ||
         currentRoute?.startsWith("movies_live_player") == true
@@ -143,11 +148,12 @@ fun MoviesNavigation(
         lastEpisode: String = "", startPositionMs: Long = 0, backdropUrl: String = "",
         season: Int = 0, episode: Int = 0, episodeTotal: Int = 0,
         sources: List<MoviePlayerSource> = emptyList(),
+        manual: Boolean = false,
     ) {
         val playId = ++playerIdCounter
         playerCache[playId] = PlayerData(
             embedUrl, title, tmdbId, type, posterUrl, lastEpisode, startPositionMs, backdropUrl,
-            season, episode, episodeTotal, sources,
+            season, episode, episodeTotal, sources, manual,
         )
         navController.navigate(MoviesRoute.Player.create(playId))
     }
@@ -257,12 +263,12 @@ fun MoviesNavigation(
                         season = season, episode = episode, episodeTotal = epTotal,
                     )
                 }
-                val onPlayDirectCb: (String, Long, String, List<MoviePlayerSource>, Int, Int, Int) -> Unit = { url, startPos, lastEp, sources, season, episode, epTotal ->
+                val onPlayDirectCb: (String, Long, String, List<MoviePlayerSource>, Int, Int, Int, Boolean) -> Unit = { url, startPos, lastEp, sources, season, episode, epTotal, manual ->
                     navigateToPlayer(
                         url, stub.title, tmdbId = stub.tmdbId, type = stub.type.name,
                         posterUrl = stub.posterUrl, lastEpisode = lastEp, startPositionMs = startPos, backdropUrl = stub.backdropUrl,
                         season = season, episode = episode, episodeTotal = epTotal,
-                        sources = sources,
+                        sources = sources, manual = manual,
                     )
                 }
                 val onBackCb: () -> Unit = { navController.popBackStack() }
@@ -307,6 +313,12 @@ fun MoviesNavigation(
                     return@composable
                 }
                 KidsGate(data.tmdbId, data.type, onBack = { navController.popBackStack() }) {
+                val detail = navController.previousBackStackEntry?.takeIf {
+                    data.type == "MOVIE" && it.destination.route == MoviesRoute.Detail.route
+                }
+                val detailVm = detail?.let {
+                    androidx.hilt.navigation.compose.hiltViewModel<com.joabtv.app.ui.movies.MovieDetailViewModel>(it)
+                }
                 MoviePlayerScreen(
                     embedUrl    = data.embedUrl,
                     title       = data.title,
@@ -320,6 +332,8 @@ fun MoviesNavigation(
                     episode     = data.episode,
                     episodeTotal = data.episodeTotal,
                     sources     = data.sources,
+                    manual      = data.manual,
+                    movieDetailState = detailVm?.uiState,
                     television = isTV,
                     onBack      = { navController.popBackStack() },
                 )
@@ -344,11 +358,12 @@ fun MoviesNavigation(
                     movieCache[cacheKey(item.tmdbId, item.type)] = item
                     navController.navigate(MoviesRoute.Detail.create(item.embedId, item.tmdbId, item.type))
                 }
-                if (isTV) com.joabtv.app.ui.tv.TvDiscoverScreen(onItemClick = openItem)
+                if (isTV) com.joabtv.app.ui.tv.TvDiscoverScreen(onItemClick = openItem, onOpenLive = { navController.navigate(MoviesRoute.Live.route) })
                 else DiscoverScreen(
                         onItemClick = openItem,
                         onBack = { navController.popBackStack() },
                         columns = 3,
+                        onOpenLive = { navController.navigate(MoviesRoute.Live.route) },
                     )
             }
 
@@ -359,6 +374,16 @@ fun MoviesNavigation(
                 }
                 if (isTV) com.joabtv.app.ui.tv.TvMyListScreen(onItemClick = { onListItem(movieCache[cacheKey(it.tmdbId, it.type)] ?: it) })
                 else MinhaListaScreen(onItemClick = onListItem)
+            }
+
+            // Calendário de lançamentos. A TV tem tela própria, pensada para o controle.
+            composable(MoviesRoute.Calendar.route) {
+                val onCalItem: (MovieItem) -> Unit = { item ->
+                    movieCache[cacheKey(item.tmdbId, item.type)] = item
+                    navController.navigate(MoviesRoute.Detail.create(item.embedId, item.tmdbId, item.type))
+                }
+                if (isTV) com.joabtv.app.ui.tv.TvCalendarScreen(onItemClick = onCalItem)
+                else com.joabtv.app.ui.calendar.CalendarScreen(onItemClick = onCalItem)
             }
 
             composable(MoviesRoute.Settings.route) {
@@ -407,9 +432,21 @@ fun MoviesNavigation(
 
             // TV ao vivo (listas M3U e contas Xtream, com guia).
             composable(MoviesRoute.Live.route) {
-                com.joabtv.app.ui.live.LiveTvScreen(
+                // A TV tem a aba no desenho do webOS, e o celular e o tablet ficam com a lista.
+                if (isTV) com.joabtv.app.ui.live.TvLiveScreen(
                     onPlay = { id -> navController.navigate(MoviesRoute.LivePlayer.create(id)) },
                     onSources = { navController.navigate(MoviesRoute.LiveSources.route) },
+                    onGuide = { navController.navigate(MoviesRoute.LiveGuide.route) },
+                ) else com.joabtv.app.ui.live.LiveTvScreen(
+                    onPlay = { id -> navController.navigate(MoviesRoute.LivePlayer.create(id)) },
+                    onSources = { navController.navigate(MoviesRoute.LiveSources.route) },
+                    onGuide = { navController.navigate(MoviesRoute.LiveGuide.route) },
+                )
+            }
+            composable(MoviesRoute.LiveGuide.route) {
+                com.joabtv.app.ui.live.LiveGuideScreen(
+                    onBack = { navController.popBackStack() },
+                    onPlay = { id -> navController.navigate(MoviesRoute.LivePlayer.create(id)) },
                 )
             }
             composable(MoviesRoute.LiveSources.route) {
@@ -501,7 +538,20 @@ fun MoviesNavigation(
         buscaRoute      = MoviesRoute.Search.route,
         downloadsRoute  = MoviesRoute.Downloads.route,
         descobrirRoute  = MoviesRoute.Descobrir.route,
-    )
+    ).let { l ->
+        // Calendário logo depois de Minha Lista. No celular cai em Mais opções, porque a barra mostra 4.
+        val at = l.indexOfFirst { it.route == MoviesRoute.MinhaLista.route } + 1
+        l.take(at) + com.joabtv.app.ui.common.PhoneNavItem(MoviesRoute.Calendar.route, "Calendário", androidx.compose.material.icons.Icons.Default.CalendarMonth) {
+            navTab(MoviesRoute.Calendar.route)
+        } + l.drop(at)
+    }
+    // Abrir o detalhe pelo toque no aviso de lançamento.
+    val calendarOpen by com.joabtv.app.data.calendar.CalendarAlerts.pendingOpen.collectAsStateWithLifecycle()
+    LaunchedEffect(calendarOpen) {
+        val (type, id) = calendarOpen ?: return@LaunchedEffect
+        com.joabtv.app.data.calendar.CalendarAlerts.pendingOpen.value = null
+        navController.navigate(MoviesRoute.Detail.create(id.toString(), id, runCatching { MediaType.valueOf(type) }.getOrDefault(MediaType.MOVIE)))
+    }
     // Aba Ao vivo só existe com fonte de canais, logo depois da Início.
     val vodItems = if (!liveOn) baseItems else baseItems.take(1) +
         com.joabtv.app.ui.common.PhoneNavItem(MoviesRoute.Live.route, "Ao vivo", androidx.compose.material.icons.Icons.Default.LiveTv) { navTab(MoviesRoute.Live.route) } +
@@ -515,7 +565,7 @@ fun MoviesNavigation(
     // Telas da TV com o menu lateral, como as do webOS. Detalhe, player e loja ficam sem.
     val tvMenuRoutes = setOf(
         MoviesRoute.Home.route, MoviesRoute.Search.route, MoviesRoute.Descobrir.route,
-        MoviesRoute.MinhaLista.route, MoviesRoute.Addons.route, MoviesRoute.Profiles.route,
+        MoviesRoute.MinhaLista.route, MoviesRoute.Calendar.route, MoviesRoute.Addons.route, MoviesRoute.Profiles.route,
         MoviesRoute.Settings.route,
         MoviesRoute.Live.route,
     )
@@ -549,6 +599,7 @@ fun MoviesNavigation(
         add(TvMenuItem(MoviesRoute.Search.route, "Buscar", Icons.Default.Search, go(MoviesRoute.Search.route)))
         add(TvMenuItem(MoviesRoute.Descobrir.route, "Descobrir", Icons.Default.Explore, go(MoviesRoute.Descobrir.route)))
         add(TvMenuItem(MoviesRoute.MinhaLista.route, "Minha Lista", Icons.Default.Bookmark, go(MoviesRoute.MinhaLista.route)))
+        add(TvMenuItem(MoviesRoute.Calendar.route, "Calendário", Icons.Default.CalendarMonth, go(MoviesRoute.Calendar.route)))
         if (menuAddons) add(TvMenuItem(MoviesRoute.Addons.route, "Addons", Icons.Default.Extension, go(MoviesRoute.Addons.route)))
     }
     fun tvBottomItems() = listOf(
@@ -733,7 +784,11 @@ fun MoviesNavigation(
                 onProfile = { navController.navigate(MoviesRoute.Profiles.route) },
             )
         }
-        com.joabtv.app.ui.settings.AppUpdateHost(allowPrompt = currentRoute == MoviesRoute.Home.route || currentRoute == MoviesRoute.Settings.route)
+        // O aviso de atualização aparece em qualquer tela de navegação, e não só na Início. Fica de fora onde há vídeo tocando
+        // (filme, canal ao vivo e o trailer da página do título), na escolha de perfil, que é a primeira tela de quem abre o app, e na
+        // busca, onde a pessoa está digitando. Sai dali e o aviso aparece.
+        com.joabtv.app.ui.settings.AppUpdateHost(allowPrompt = currentRoute != null && currentRoute !in setOf(
+            MoviesRoute.Player.route, MoviesRoute.LivePlayer.route, MoviesRoute.Detail.route, MoviesRoute.Profiles.route, MoviesRoute.Search.route))
     }
     }
 }
@@ -873,6 +928,13 @@ private fun MinhaListaScreen(
     val watchedMovies by vm.watchedMovies.collectAsStateWithLifecycle()
     val recent by vm.recentlyPlayed.collectAsStateWithLifecycle()
     val recentArtwork by vm.recentArtwork.collectAsStateWithLifecycle()
+    // Biblioteca do Simkl com o status de cada título. O status escolhido troca a grade dos Salvos por ela (só leitura).
+    val simkl by vm.simklLibrary.collectAsStateWithLifecycle()
+    var status by remember { mutableStateOf("") }
+    val simklCounts = remember(simkl) { simkl.groupingBy { it.first }.eachCount() }
+    val statuses = remember(simklCounts) { com.joabtv.app.data.remote.SimklLibrary.STATUSES.filter { it.first in simklCounts } }
+    if (status.isNotBlank() && status !in simklCounts) status = ""
+    LaunchedEffect(status, simkl.size) { if (status.isNotBlank()) vm.loadSimklPosters(status) }
 
     // Itens pendentes de remoção (segurar → confirma), um por seção.
     var pendingRemove by remember { mutableStateOf<com.joabtv.app.data.local.entity.MovieHistoryEntity?>(null) }
@@ -929,11 +991,15 @@ private fun MinhaListaScreen(
         )
     }
 
-    val hasBothTypes = remember(watchlist) {
-        watchlist.any { it.type == "MOVIE" } && watchlist.any { it.type == "SERIES" }
+    // Com um status do Simkl escolhido a base é a biblioteca dele. Sem status são os Salvos de sempre.
+    val base = remember(watchlist, simkl, status) {
+        if (status.isBlank()) watchlist else simkl.filter { it.first == status }.map { it.second }
     }
-    val saved = remember(watchlist, filter) {
-        if (filter.isBlank()) watchlist else watchlist.filter { it.type == filter }
+    val hasBothTypes = remember(base) {
+        base.any { it.type == "MOVIE" } && base.any { it.type == "SERIES" }
+    }
+    val saved = remember(base, filter) {
+        if (filter.isBlank()) base else base.filter { it.type == filter }
     }
 
     androidx.compose.foundation.layout.Column(
@@ -950,7 +1016,7 @@ private fun MinhaListaScreen(
         val availableWidth = config.screenWidthDp - if (config.screenWidthDp >= 600 && config.screenHeightDp >= 480) tabletRailWidth().value.toInt() else 0
         val perRow = com.joabtv.app.ui.common.posterColumns(availableWidth, config.fontScale)
 
-        if (watchlist.isEmpty() && recent.isEmpty()) {
+        if (watchlist.isEmpty() && recent.isEmpty() && simkl.isEmpty()) {
             // Estado vazio premium centralizado.
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 com.joabtv.app.ui.common.JoabEmptyState(
@@ -1008,10 +1074,23 @@ private fun MinhaListaScreen(
             // ── (B) Minha Lista — grid 3 colunas ─────────────────────────────
             item {
                 com.joabtv.app.ui.common.SectionHeader(
-                    title = "Salvos",
-                    eyebrow = "Minha Lista",
-                    action = { CountPill(watchlist.size) },
+                    title = com.joabtv.app.data.remote.SimklLibrary.STATUSES.firstOrNull { it.first == status }?.second ?: "Salvos",
+                    eyebrow = if (status.isBlank()) "Minha Lista" else "Simkl",
+                    action = { CountPill(base.size) },
                 )
+            }
+            if (statuses.isNotEmpty()) {
+                item {
+                    androidx.compose.foundation.lazy.LazyRow(
+                        contentPadding = PaddingValues(start = pad, end = pad, bottom = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        item { com.joabtv.app.ui.common.FilterChipPill("Salvos", status.isBlank(), onClick = { status = ""; filter = "" }) }
+                        items(statuses, key = { it.first }) { s ->
+                            com.joabtv.app.ui.common.FilterChipPill("${s.second} (${simklCounts[s.first]})", status == s.first, onClick = { status = s.first; filter = "" })
+                        }
+                    }
+                }
             }
             // Filtro só aparece quando há os dois tipos, senão é chip inútil na tela.
             if (hasBothTypes) {
@@ -1053,8 +1132,10 @@ private fun MinhaListaScreen(
                             item = item,
                             onClick = { onItemClick(item) },
                             modifier = Modifier.weight(1f),
+                            screen = com.joabtv.app.data.poster.PosterLook.LIBRARY,
                             badge = if (w.type == "MOVIE" && w.tmdbId in watchedMovies) "Assistido" else null,
-                            onLongClick = { pendingUnsave = w }, // segurar → tirar da lista
+                            // Segurar tira da lista, menos na biblioteca do Simkl, onde o status muda no próprio Simkl.
+                            onLongClick = { if (status.isBlank()) pendingUnsave = w },
                         )
                     }
                     // Preenche colunas faltantes p/ manter o alinhamento da última linha.

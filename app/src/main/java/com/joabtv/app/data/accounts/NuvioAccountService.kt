@@ -258,6 +258,25 @@ class NuvioAccountService @Inject constructor(
             rows.firstOrNull()?.opt("collections_json")?.takeIf { it != JSONObject.NULL }?.toString()?.takeIf { it.isNotBlank() && it != "[]" }
         }
 
+    /**
+     * Início do perfil (sync_pull_home_catalog_settings). Null quando a conta não tem, o que não é erro. Lê o próprio
+     * perfil mesmo quando ele usa os addons do principal.
+     */
+    suspend fun homeSettings(profile: NuvioProfile): Result<JSONObject?> =
+        rpcRows("sync_pull_home_catalog_settings", JSONObject().put("p_profile_id", profile.index).put("p_platform", "home_catalog_shared"))
+            .map { rows -> rows.firstOrNull()?.let { NuvioHome.objectField(it, "settings_json") } }
+
+    /** O features do blob do perfil (modelo de pôster e estilo do cartão). Tenta mobile e, sem nada, tv. Null sem blob. */
+    suspend fun profileFeatures(profile: NuvioProfile): Result<JSONObject?> {
+        for (platform in listOf("mobile", "tv")) {
+            val rows = rpcRows("sync_pull_profile_settings_blob", JSONObject().put("p_profile_id", profile.index).put("p_platform", platform))
+                .getOrElse { return Result.failure(it) }
+            rows.firstOrNull()?.let { NuvioHome.objectField(it, "settings_json") }?.let { NuvioHome.objectField(it, "features") }
+                ?.let { return Result.success(it) }
+        }
+        return Result.success(null)
+    }
+
     /** Perfil principal da conta, para quem importa sem escolher perfil (tela de Coleções). */
     suspend fun mainProfile(): NuvioProfile =
         profiles().getOrNull()?.minByOrNull { it.index } ?: NuvioProfile(1, "Perfil", false)

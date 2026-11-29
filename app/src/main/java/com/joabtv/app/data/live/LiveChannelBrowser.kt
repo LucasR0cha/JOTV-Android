@@ -23,7 +23,7 @@ object LiveChannelBrowser {
             (filter.sourceId.isBlank() || c.sourceId == filter.sourceId) &&
                 (filter.group.isBlank() || filter.group in groups(c)) &&
                 (filter.mode != "fav" || c.id in favorites) && (filter.mode != "recent" || c.id in recentOrder) &&
-                (query.isBlank() || query in folded("${c.name} ${c.group} ${names[c.sourceId].orEmpty()}") || epg[c.id].orEmpty().any { it.stop > now && query in folded(it.title) })
+                (query.isBlank() || query in folded("${c.name} ${c.subtitle} ${c.group} ${names[c.sourceId].orEmpty()}") || epg[c.id].orEmpty().any { it.stop > now && query in folded(it.title) })
         }
         return if (filter.mode == "recent") list.sortedBy { recentOrder[it.id] ?: Int.MAX_VALUE } else list
     }

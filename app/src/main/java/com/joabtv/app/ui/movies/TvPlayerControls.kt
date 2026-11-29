@@ -109,7 +109,7 @@ private fun PlayerFormatBadge(text: String) {
 }
 
 @Composable
-private fun TvPlayerActionChip(action: PlayerChipItem, focused: Boolean) {
+internal fun TvPlayerActionChip(action: PlayerChipItem, focused: Boolean) {
     val filled = focused || action.main
     val tint = if (filled) TextOnLight else if (action.active) Accent else Color.White
     Box(contentAlignment = Alignment.Center) {

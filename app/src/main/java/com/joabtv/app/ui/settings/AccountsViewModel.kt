@@ -70,7 +70,19 @@ class AccountsViewModel @Inject constructor(
     private val hub: AccountsHub,
     private val prefs: PlatformPrefs,
     private val history: com.joabtv.app.data.sync.HistorySync,
+    private val lookPrefs: com.joabtv.app.data.local.PosterLookPrefs,
 ) : ViewModel() {
+
+    /** Manter a Início e os pôsteres iguais à Nuvio, no perfil ativo. */
+    val nuvioKeep: StateFlow<Boolean> = lookPrefs.keepSync
+    /** A pergunta do Manter igual espera resposta (depois da primeira importação boa). */
+    val nuvioKeepAsk: StateFlow<Boolean> = lookPrefs.keepAsk
+
+    fun setNuvioKeep(on: Boolean) = lookPrefs.setKeepSync(on)
+    fun dismissNuvioKeep() = lookPrefs.dismissKeepAsk()
+
+    /** Sincronizar agora as coleções, a Início e os pôsteres da Nuvio. Aplica sempre, sem conferir o hash. */
+    fun syncNuvioLook() = runAndTell(Account.NUVIO, listOf(ImportPart.COLLECTIONS, ImportPart.HOME, ImportPart.POSTERS))
 
     /**
      * O diálogo de entrada. Passo 1 é o código para confirmar no celular, depois vem o passo 2 (Trazer tudo)

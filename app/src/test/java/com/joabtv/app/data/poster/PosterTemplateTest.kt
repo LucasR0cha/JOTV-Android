@@ -185,4 +185,115 @@ class PosterTemplateTest {
         assertEquals(2f / 3f, PosterTemplate.aspectOf("poster"), 0f)
         assertEquals(2f / 3f, PosterTemplate.aspectOf("qualquer"), 0f)
     }
+
+    // ── Gramática do Nuvio (caso 10 do contrato de 28/11) ──
+
+    @Test fun alternativas_com_barra_usam_a_primeira_com_valor() {
+        val t = "https://p.example/{imdb_id|tmdb_id}.jpg"
+        assertEquals("https://p.example/tt1.jpg", PosterTemplate.resolve(t, Ctx("603", "tt1", "tt1", "movie", "poster")))
+        assertEquals("https://p.example/603.jpg", PosterTemplate.resolve(t, Ctx("603", null, "tmdb:603", "movie", "poster")))
+        // Sem nenhuma, o modelo todo não se aplica, mesmo com o ponto de interrogação.
+        assertNull(PosterTemplate.resolve(t, Ctx(null, null, "kitsu:1", "series", "poster")))
+        assertNull(PosterTemplate.resolve("https://p.example/{imdb_id|tmdb_id?}", Ctx(null, null, "kitsu:1", "series", "poster")))
+        // Nome desconhecido dentro das alternativas é pulado.
+        assertEquals("https://p.example/1", PosterTemplate.resolve("https://p.example/{foo|kitsu_id}", Ctx(null, null, "kitsu:1", "series", "poster")))
+    }
+
+    @Test fun typed_id_e_id_type() {
+        val t = "https://p.example/{id_type}/{typed_id}"
+        assertEquals("https://p.example/imdb/tt1", PosterTemplate.resolve(t, Ctx("5", "tt1", "tt1", "movie", "poster")))
+        assertEquals("https://p.example/tmdb/movie-603", PosterTemplate.resolve(t, Ctx("603", null, "tmdb:603", "movie", "poster")))
+        assertEquals("https://p.example/tvdb/series-81189", PosterTemplate.resolve(t, Ctx(null, null, "tvdb:81189", "series", "poster")))
+        assertEquals("https://p.example/kitsu/7442", PosterTemplate.resolve(t, Ctx(null, null, "kitsu:7442", "series", "poster")))
+        assertEquals("https://p.example/unknown/episode", PosterTemplate.resolve(t, Ctx(null, null, "had:episode", "series", "poster")))
+    }
+
+    @Test fun ids_de_outros_servicos_saem_do_prefixo() {
+        val c = Ctx(null, null, "anilist:21", "series", "poster")
+        assertEquals("https://p.example/21", PosterTemplate.resolve("https://p.example/{anilist_id}", c))
+        assertNull(PosterTemplate.resolve("https://p.example/{mal_id}", c))
+        assertEquals("https://p.example/m5", PosterTemplate.resolve("https://p.example/m{mal_id}", Ctx(null, null, "mal:5", "series", "poster")))
+    }
+
+    @Test fun chaves_e_barra_codificadas_valem() {
+        assertEquals(
+            "https://p.example/603?t=movie",
+            PosterTemplate.resolve("https://p.example/%7Bimdb_id%7cTMDB_ID%7D?t=%7btype%7D", Ctx("603", null, "tmdb:603", "movie", "poster")),
+        )
+        assertTrue(PosterTemplate.hasShape("https://p.example/x?s=%7Bshape%7D"))
+    }
+
+    @Test fun marcador_desconhecido_opcional_e_obrigatorio() {
+        val c = Ctx("7", null, "tt9", "movie", "poster")
+        assertNull(PosterTemplate.resolve("https://p.example/{nada}", c))
+        assertEquals("https://p.example/?t=tt9", PosterTemplate.resolve("https://p.example/{nada?}?t={imdb_id}", c))
+        assertNull(PosterTemplate.resolve("https://p.example/{tvdb_id}", c))
+        assertEquals("https://p.example/", PosterTemplate.resolve("https://p.example/{tvdb_id?}", c))
+    }
+
+    @Test fun rpdb_cai_de_imdb_para_tmdb_e_tvdb() {
+        val t = "https://api.ratingposterdb.com/CHAVE/imdb/poster-default/{imdb_id}.jpg"
+        assertEquals(
+            "https://api.ratingposterdb.com/CHAVE/imdb/poster-default/tt1.jpg",
+            PosterTemplate.resolve(t, Ctx("603", "tt1", "tt1", "movie", "poster")),
+        )
+        assertEquals(
+            "https://api.ratingposterdb.com/CHAVE/tmdb/poster-default/movie-603.jpg",
+            PosterTemplate.resolve(t, Ctx("603", null, "tmdb:603", "movie", "poster")),
+        )
+        assertEquals(
+            "https://api.ratingposterdb.com/CHAVE/tvdb/poster-default/series-81189.jpg",
+            PosterTemplate.resolve(t, Ctx(null, null, "tvdb:81189", "series", "poster")),
+        )
+        assertNull(PosterTemplate.resolve(t, Ctx(null, null, "kitsu:1", "series", "poster")))
+        // Modelo com {type}- antes do marcador. O trecho inteiro vira o valor certo (o Nuvio erra este caso).
+        val typed = "https://api.ratingposterdb.com/CHAVE/tmdb/poster-default/{type}-{tmdb_id}.jpg"
+        assertEquals(
+            "https://api.ratingposterdb.com/CHAVE/tmdb/poster-default/series-1399.jpg",
+            PosterTemplate.resolve(typed, Ctx("1399", null, "tmdb:1399", "series", "poster")),
+        )
+        assertEquals(
+            "https://api.ratingposterdb.com/CHAVE/imdb/poster-default/tt1.jpg",
+            PosterTemplate.resolve(typed, Ctx(null, "tt1", "tt1", "movie", "poster")),
+        )
+        assertEquals(
+            "https://api.ratingposterdb.com/CHAVE/tvdb/poster-default/series-81189.jpg",
+            PosterTemplate.resolve(typed, Ctx(null, null, "tvdb:81189", "series", "poster")),
+        )
+        // Fora da família RPDB não existe a queda.
+        assertNull(PosterTemplate.resolve("https://outro.example/imdb/{imdb_id}.jpg", Ctx("603", null, "tmdb:603", "movie", "poster")))
+    }
+
+    // ── Telas e estilo (casos 11 e 12) ──
+
+    @Test fun telas_do_modelo() {
+        val semHome = PosterLook(screens = PosterLook.parseScreens("library, search"))
+        assertFalse(semHome.templateOn(PosterLook.HOME))
+        assertTrue(semHome.templateOn(PosterLook.LIBRARY))
+        val todas = PosterLook(screens = PosterLook.parseScreens(""))
+        listOf(PosterLook.HOME, PosterLook.LIBRARY, PosterLook.SEARCH, PosterLook.DETAILS, PosterLook.COLLECTIONS).forEach { assertTrue(todas.templateOn(it)) }
+        assertFalse(todas.templateOn(PosterLook.CONTINUE))
+        assertFalse(PosterLook(screens = setOf(PosterLook.CONTINUE)).templateOn(PosterLook.CONTINUE))
+        assertEquals(setOf("home", "details"), PosterLook.parseScreens("HOME,,qualquer, details"))
+    }
+
+    private fun features(style: String?, screens: String? = null, pattern: String? = null) = org.json.JSONObject().apply {
+        if (style != null) put("poster_card_style_settings_payload", style)
+        if (screens != null) put("custom_poster_enabled_screens", screens)
+        if (pattern != null) put("custom_poster_url_pattern", pattern)
+    }
+
+    @Test fun estilo_do_cartao_muda_so_o_que_diz() {
+        assertEquals(PosterLook(), PosterLook.fromFeatures(features(null)))
+        assertEquals(PosterLook(hideLabels = true), PosterLook.fromFeatures(features("""{"hideLabelsEnabled":true}""")))
+        assertEquals(PosterLook(landscape = true), PosterLook.fromFeatures(features("""{"catalogLandscapeModeEnabled":true}""")))
+        assertEquals(PosterLook(radius = 12), PosterLook.fromFeatures(features("""{"cornerRadiusDp":12,"widthDp":300,"heightDp":450}""")))
+        assertEquals(28, PosterLook.fromFeatures(features("""{"cornerRadiusDp":90}""")).radius)
+        assertEquals(0, PosterLook.fromFeatures(features("""{"cornerRadiusDp":-4}""")).radius)
+        assertEquals(PosterLook(), PosterLook.fromFeatures(features("isso nao e json")))
+        val look = PosterLook(setOf("home"), hideLabels = true, landscape = false, radius = 8)
+        assertEquals(look, PosterLook.decode(look.encode()))
+        assertEquals("https://x.example/{tmdb_id}", PosterLook.templateOf(features(null, pattern = "  https://x.example/{tmdb_id} ")))
+        assertEquals("", PosterLook.templateOf(features(null)))
+    }
 }

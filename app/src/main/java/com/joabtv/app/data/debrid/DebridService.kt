@@ -173,6 +173,14 @@ class DebridService @Inject constructor(
         return resolved[k]?.takeIf { System.currentTimeMillis() - it.at < RESOLVED_TTL }?.result?.url
     }
 
+    /** A seleção automática só usa cache conhecido. A abertura manual pode resolver um link novo. */
+    fun allowsAutomatic(url: String, nzb: String?, season: Int, episode: Int, cachedOnly: Boolean, name: String): Boolean {
+        if (nzb != null) return resolvedUsenetNow(nzb, season, episode) != null
+        if (!TorrentMagnet.isMagnet(url)) return !cachedOnly || !DebridLinks.uncachedTag(name)
+        return active() == null || !cachedOnly ||
+            knownCached(url) == true || resolvedNow(url, season, episode) != null
+    }
+
     suspend fun resolve(magnet: String, season: Int = 0, episode: Int = 0): DebridResolve {
         var a = active() ?: return DebridResolve.NoAccount
         val spec = TorrentMagnet.parse(magnet) ?: return DebridResolve.Failed("Fonte sem torrent válido")

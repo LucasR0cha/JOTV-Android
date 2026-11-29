@@ -12,7 +12,7 @@ object DebridLinks {
     private const val SVC = "RD|AD|PM|TB|DL|ED|OC|PK|PIO|DB|ST|EZ"
     private val TAG = Regex("""\[($SVC)([^\]]*)\]""")
     private val MARK = Regex("""\b($SVC)\b\s*(⚡|⏳)|(⚡|⏳)️?\s*($SVC)\b""")
-    private val DOWNLOADING = Regex("""uncached|download|⬇|⏳""", RegexOption.IGNORE_CASE)
+    private val DOWNLOADING = Regex("""uncached|download|⬇|⏳|^\s*-\s*$""", RegexOption.IGNORE_CASE)
     private val READY = Regex("""\+|⚡|instant|cached""", RegexOption.IGNORE_CASE)
     private val WORD = Regex("""(?:^|[^a-z0-9])(?:real-?debrid|all-?debrid|debrid(?:-?link)?|easydebrid|torbox|premiumize|offcloud|pikpak|put\.?io|seedr)(?:[^a-z0-9]|$)""")
     private val HASH = Regex("""(?:^|[^0-9a-f])[0-9a-f]{40}(?:[^0-9a-f]|$)""")
@@ -36,6 +36,7 @@ object DebridLinks {
 
     /** O addon marca a fonte como pronta no debrid dele? Sem teste, é assim que ela conta como rápida. */
     fun cachedTag(name: String): Boolean = tagOf(name)?.cached == true
+    fun uncachedTag(name: String): Boolean = tagOf(name)?.cached == false
 
     /** O endereço é de resolução de debrid? Nome do serviço no caminho ou na consulta, ou hash de torrent no caminho. */
     fun urlLooksDebrid(url: String): Boolean {

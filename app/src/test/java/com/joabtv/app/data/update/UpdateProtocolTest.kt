@@ -38,6 +38,38 @@ class UpdateProtocolTest {
         val value = release(); value.getJSONArray("assets").getJSONObject(0).remove("digest")
         assertEquals("", select(value)?.sha256)
     }
+    @Test fun consultaAutomaticaVenceEmQuinzeMinutosENaoEmUmDia() {
+        val now = 1_000_000_000_000L
+        assertTrue(autoCheckDue(0, now))
+        assertFalse(autoCheckDue(now - 5 * 60_000L, now))
+        assertTrue(autoCheckDue(now - AUTO_CHECK_INTERVAL_MS, now))
+        assertTrue(autoCheckDue(now - 3 * 3_600_000L, now))
+        // Relógio que voltou para trás não prende a consulta por horas.
+        assertTrue(autoCheckDue(now + 60_000L, now))
+        assertEquals(15 * 60_000L, AUTO_CHECK_INTERVAL_MS)
+    }
+    @Test fun downloadInterrompidoContinuaDoParcialSoQuandoOParcialServe() {
+        assertEquals(0L, resumeOffset(0, 1000))
+        assertEquals(400L, resumeOffset(400, 1000))
+        assertEquals(999L, resumeOffset(999, 1000))
+        // Parcial do tamanho do arquivo ou maior não serve de ponto de partida.
+        assertEquals(0L, resumeOffset(1000, 1000))
+        assertEquals(0L, resumeOffset(5000, 1000))
+    }
+    @Test fun notasLongasDaReleaseSaemCurtasEPelaQuebraDeFrase() {
+        assertEquals("Correções", releaseNotesPreview("  Correções\r\n"))
+        val long = "Primeira frase do aviso. ".repeat(80)
+        val preview = releaseNotesPreview(long, 200)
+        assertTrue(preview.length <= 201)
+        assertTrue(preview.endsWith("."  + "…") || preview.endsWith("…"))
+        assertFalse(preview.contains("\r"))
+        // Texto sem pontos nem quebras ainda é cortado, por espaço.
+        val words = releaseNotesPreview("palavra ".repeat(200), 100)
+        assertTrue(words.length <= 101)
+        assertTrue(words.endsWith("…"))
+        // Sem espaço nenhum, corta seco no limite.
+        assertEquals("a".repeat(50) + "…", releaseNotesPreview("a".repeat(500), 50))
+    }
     @Test fun cacheValidoMantemAvisoECacheAlteradoNaoAbreOutroSite() {
         val original = select(release())!!
         assertEquals(original, cachedAppRelease(original.toJson().toString(), "1.0.18", "example/JOTV"))

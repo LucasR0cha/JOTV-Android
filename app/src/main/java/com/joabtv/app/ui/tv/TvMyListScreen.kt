@@ -49,6 +49,13 @@ private fun TvMyListScreenBody(
     val watchedMovies by vm.watchedMovies.collectAsStateWithLifecycle()
     val recent by vm.recentlyPlayed.collectAsStateWithLifecycle()
     val artwork by vm.recentArtwork.collectAsStateWithLifecycle()
+    // Biblioteca do Simkl com o status de cada título. O status escolhido troca a grade dos Salvos por ela (só leitura).
+    val simkl by vm.simklLibrary.collectAsStateWithLifecycle()
+    var status by remember { mutableStateOf("") }
+    val simklCounts = remember(simkl) { simkl.groupingBy { it.first }.eachCount() }
+    val statuses = remember(simklCounts) { com.joabtv.app.data.remote.SimklLibrary.STATUSES.filter { it.first in simklCounts } }
+    if (status.isNotBlank() && status !in simklCounts) status = ""
+    androidx.compose.runtime.LaunchedEffect(status, simkl.size) { if (status.isNotBlank()) vm.loadSimklPosters(status) }
     var filter by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf<Triple<String, String, () -> Unit>?>(null) }
     var continueOptions by remember { mutableStateOf<com.joabtv.app.data.local.entity.MovieHistoryEntity?>(null) }
@@ -79,8 +86,10 @@ private fun TvMyListScreenBody(
         )
     }
 
-    val list = if (filter.isBlank()) saved else saved.filter { it.type == filter }
-    val hasBoth = saved.any { it.type == "MOVIE" } && saved.any { it.type == "SERIES" }
+    // Com um status do Simkl escolhido a base é a biblioteca dele. Sem status são os Salvos de sempre.
+    val base = if (status.isBlank()) saved else simkl.filter { it.first == status }.map { it.second }
+    val list = if (filter.isBlank()) base else base.filter { it.type == filter }
+    val hasBoth = base.any { it.type == "MOVIE" } && base.any { it.type == "SERIES" }
     TvScrollArea(inset = 2.r) {
         LazyVerticalGrid(
             GridCells.Fixed(tvColumns(8)), Modifier.fillMaxSize().background(Background), state = gs,
@@ -95,7 +104,7 @@ private fun TvMyListScreenBody(
                     Text("Minha Lista", color = TextPrimary, fontSize = 2.6.rs, fontWeight = FontWeight.ExtraBold)
                 }
             }
-            if (saved.isEmpty() && recent.isEmpty()) {
+            if (saved.isEmpty() && recent.isEmpty() && simkl.isEmpty()) {
                 item(span = full) {
                     Column(Modifier.fillMaxWidth().padding(top = 6.r), horizontalAlignment = Alignment.CenterHorizontally) {
                         androidx.compose.material3.Icon(Icons.Default.BookmarkBorder, null, tint = TextTertiary, modifier = Modifier.size(3.6.r))
@@ -139,10 +148,14 @@ private fun TvMyListScreenBody(
                 Column(Modifier.padding(top = 1.r).tvRow()) {
                     Row(verticalAlignment = Alignment.Bottom) {
                         Column(Modifier.weight(1f)) {
-                            TvEyebrow("Minha Lista")
-                            Text("Salvos", color = TextPrimary, fontSize = 1.6.rs, fontWeight = FontWeight.Bold)
+                            TvEyebrow(if (status.isBlank()) "Minha Lista" else "Simkl")
+                            Text(com.joabtv.app.data.remote.SimklLibrary.STATUSES.firstOrNull { it.first == status }?.second ?: "Salvos", color = TextPrimary, fontSize = 1.6.rs, fontWeight = FontWeight.Bold)
                         }
-                        TvCountPill(count(saved.size))
+                        TvCountPill(count(base.size))
+                    }
+                    if (statuses.isNotEmpty()) Row(Modifier.padding(top = 1.r), horizontalArrangement = Arrangement.spacedBy(0.75.r)) {
+                        TvChip("Salvos", status.isBlank(), { status = ""; filter = "" })
+                        statuses.forEach { s -> TvChip("${s.second} (${simklCounts[s.first]})", status == s.first, { status = s.first; filter = "" }) }
                     }
                     if (hasBoth) Row(Modifier.padding(top = 1.r), horizontalArrangement = Arrangement.spacedBy(0.75.r)) {
                         listOf("" to "Tudo", "MOVIE" to "Filmes", "SERIES" to "Séries").forEach { (k, l) ->
@@ -153,7 +166,7 @@ private fun TvMyListScreenBody(
             }
             if (list.isEmpty()) item(span = full) {
                 Text(
-                    if (saved.isEmpty()) "Nada salvo ainda. Abra um título e use Minha Lista para guardar aqui." else "Nenhum título salvo nesse filtro.",
+                    if (base.isEmpty()) "Nada salvo ainda. Abra um título e use Minha Lista para guardar aqui." else "Nenhum título salvo nesse filtro.",
                     color = TextTertiary, fontSize = 1.05.rs, textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().border(1.dp, Border, RoundedCornerShape(1.r))
                         .background(Color(0x08FFFFFF), RoundedCornerShape(1.r)).padding(1.5.r),
@@ -165,10 +178,11 @@ private fun TvMyListScreenBody(
                         stub(w.tmdbId, w.type, w.title, w.posterUrl, w.year), { onItemClick(stub(w.tmdbId, w.type, w.title, w.posterUrl, w.year)) },
                         width = Dp.Unspecified,
                         badge = if (w.type == "MOVIE" && w.tmdbId in watchedMovies) "Assistido" else null,
-                        onLongClick = { confirm = Triple("Tirar da Minha Lista?", w.title) { vm.removeFromWatchlist(w.tmdbId, w.type) } },
+                        // Segurar tira da lista, menos na biblioteca do Simkl, onde o status muda no próprio Simkl.
+                        onLongClick = { if (status.isBlank()) confirm = Triple("Tirar da Minha Lista?", w.title) { vm.removeFromWatchlist(w.tmdbId, w.type) } },
                     )
                 }
-                item(span = full) { Text("Segure OK em um título para remover", color = TextTertiary, fontSize = 0.85.rs) }
+                item(span = full) { Text(if (status.isBlank()) "Segure OK em um título para remover" else "O status vem do Simkl e muda lá", color = TextTertiary, fontSize = 0.85.rs) }
             }
         }
     }

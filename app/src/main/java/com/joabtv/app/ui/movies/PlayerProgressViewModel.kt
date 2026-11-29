@@ -64,7 +64,8 @@ class PlayerProgressViewModel @Inject constructor(
         get() = prefs.sourceTimeoutSec
         set(v) { prefs.sourceTimeoutSec = v }
     val autoUpgradeQuality: Boolean get() = prefs.autoUpgradeQuality
-    val debridCachedOnly: Boolean get() = prefs.debridCachedOnly
+    val maxQuality: Int get() = prefs.maxQuality
+    val audioPref: String get() = prefs.audioPref
     var subtitleOn: Boolean
         get() = prefs.subtitleOn
         set(v) { prefs.subtitleOn = v }

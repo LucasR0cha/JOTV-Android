@@ -30,12 +30,15 @@ data class TmdbSeriesDetailDto(
     @SerializedName("last_episode_to_air") val lastEpisodeToAir: TmdbNextEpisodeDto? = null,
     @SerializedName("status")              val status: String? = null,
     @SerializedName("in_production")       val inProduction: Boolean = false,
+    // Selo Popular do calendário de lançamentos.
+    val popularity: Double? = null,
 )
 
 data class TmdbNextEpisodeDto(
     @SerializedName("air_date")       val airDate: String? = null,
     @SerializedName("season_number")  val season: Int = 0,
     @SerializedName("episode_number") val episode: Int = 0,
+    val name: String? = null,
 )
 
 data class TmdbContentRatingsDto(val results: List<TmdbContentRatingDto> = emptyList())

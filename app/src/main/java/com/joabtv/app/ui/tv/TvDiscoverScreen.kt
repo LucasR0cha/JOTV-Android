@@ -57,8 +57,10 @@ private const val TMDB_SUB = "Gênero, ordem, nota, ano e classificação"
 fun TvDiscoverScreen(
     onItemClick: (MovieItem) -> Unit,
     viewModel: DiscoverViewModel = hiltViewModel(),
+    onOpenLive: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val liveAvailable by viewModel.liveAvailable.collectAsStateWithLifecycle()
     var picker by rememberSaveable { mutableStateOf<String?>(null) }
     var restoreFocus by remember { mutableStateOf<String?>(null) }
     var pendingField by remember { mutableStateOf<String?>(null) }
@@ -221,7 +223,9 @@ fun TvDiscoverScreen(
             if (field == null) { LaunchedEffect(id) { picker = null }; return@let }
             val multi = id == "genres"
             val options = when {
-                id == "kind" -> listOf(FilterChoice("movie", "Filmes"), FilterChoice("series", "Séries"))
+                // A TV ao vivo entra quando algum addon tem canais. Ela abre a aba Ao vivo, onde os canais moram.
+                id == "kind" -> listOf(FilterChoice("movie", "Filmes"), FilterChoice("series", "Séries")) +
+                    if (liveAvailable) listOf(FilterChoice("live", "TV ao vivo", "Canais e eventos dos addons, na aba Ao vivo")) else emptyList()
                 id == "catalog" -> listOf(FilterChoice("", TMDB_LABEL, TMDB_SUB)) +
                     state.kindCatalogs.map { FilterChoice(it.catalogKey(), it.name, it.addonName) }
                 id.startsWith("x:") -> catalog?.extras?.firstOrNull { it.name == id.removePrefix("x:") }?.let { e ->
@@ -254,6 +258,7 @@ fun TvDiscoverScreen(
             fun close() { picker = null; restoreFocus = id }
             FilterPicker(field.title, multi, columns, options, selected, onDismiss = ::close) { values ->
                 if (values == selected) { close(); return@FilterPicker }
+                if (id == "kind" && values.firstOrNull() == "live") { close(); onOpenLive(); return@FilterPicker }
                 pendingField = id
                 clearing = false
                 val value = values.firstOrNull().orEmpty()

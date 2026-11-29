@@ -35,10 +35,17 @@ data class LiveChannel(
     val addonBase: String = "",
     val addonId: String = "",
     val addonType: String = "tv",
+    /** Segunda linha do nome que o addon manda (horário e competição de um jogo, por exemplo). Fica no cartão no lugar dos grupos. */
+    val subtitle: String = "",
+    /** Catálogo do addon de onde o canal veio. A grade de eventos atualiza só o catálogo dela. */
+    val catalogId: String = "",
 )
 
-/** Programa do guia. Horários em epoch ms. */
-data class LiveProgram(val start: Long, val stop: Long, val title: String, val desc: String = "") {
+/**
+ * Programa do guia. Horários em epoch ms. [approx] vale quando o horário é chute (o addon só mandou o título, ou ninguém informou o
+ * fim do último programa), e aí a tela não mostra hora nem barra de progresso.
+ */
+data class LiveProgram(val start: Long, val stop: Long, val title: String, val desc: String = "", val approx: Boolean = false) {
     fun isNow(now: Long) = now in start until stop
     fun progress(now: Long): Float = if (stop <= start) 0f else ((now - start).toFloat() / (stop - start)).coerceIn(0f, 1f)
 }

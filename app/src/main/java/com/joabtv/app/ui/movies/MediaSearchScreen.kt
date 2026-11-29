@@ -306,7 +306,7 @@ private fun ColumnScope.SearchBody(
                     ) {
                         items(results, key = { it.tmdbId }) { item ->
                             // Busca mistura filme e série, então a etiqueta diz qual é (igual ao webOS).
-                            com.joabtv.app.ui.common.PosterCard(item = item, onClick = { onItemClick(item) }, typeBadge = true)
+                            com.joabtv.app.ui.common.PosterCard(item = item, onClick = { onItemClick(item) }, typeBadge = true, screen = com.joabtv.app.data.poster.PosterLook.SEARCH)
                         }
                     }
                 }

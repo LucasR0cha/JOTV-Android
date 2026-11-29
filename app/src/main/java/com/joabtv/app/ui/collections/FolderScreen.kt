@@ -163,5 +163,5 @@ private fun RowsContent(st: FolderViewModel.UiState, vm: FolderViewModel, onItem
 
 @Composable
 private fun PosterItem(item: MovieItem, onItemClick: (MovieItem) -> Unit, modifier: Modifier = Modifier, posterShape: String? = null) {
-    com.joabtv.app.ui.common.PosterCard(item = item, onClick = { onItemClick(item) }, modifier = modifier, posterShape = posterShape)
+    com.joabtv.app.ui.common.PosterCard(item = item, onClick = { onItemClick(item) }, modifier = modifier, posterShape = posterShape, screen = com.joabtv.app.data.poster.PosterLook.COLLECTIONS)
 }

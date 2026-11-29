@@ -133,6 +133,14 @@ internal fun AccountOverlays(
         is AccountPanel.What -> WhatPanel(panel.account, st, vm, onDismiss = { onPanel(null) }, onHome = { onPanel(null); onOpenHome() })
         null -> Unit
     }
+    // Pergunta única, depois da primeira Início ou pôsteres que vieram da Nuvio. Espera o diálogo de entrar fechar.
+    val ask by vm.nuvioKeepAsk.collectAsStateWithLifecycle()
+    if (ask && st.login == null && st.running.isEmpty()) CatalogConfirm(
+        title = "Manter a Início e os pôsteres iguais à Nuvio?",
+        body = "O JOTV confere a conta quando abre e aplica o que mudou. Dá para desligar no painel Mais da Nuvio.",
+        confirm = "Sim", cancelLabel = "Agora não",
+        onConfirm = { vm.setNuvioKeep(true) }, onDismiss = vm::dismissNuvioKeep,
+    )
 }
 
 // ── Passo 1. Código para confirmar no celular ───────────────────────────────
@@ -511,6 +519,23 @@ private fun MorePanel(a: Account, st: AccountsViewModel.Ui, vm: AccountsViewMode
             busy = syncOn && sync?.state == com.joabtv.app.data.sync.HistorySync.State.RUNNING,
         )
         if (syncOn) LiveItem("Sincronizar agora", { vm.syncNow(a) }, icon = Icons.Default.Refresh, sub = "Puxa e manda o histórico neste instante")
+        if (a == Account.NUVIO) {
+            // Início e pôsteres que o BingeCat (ou outro app) grava na conta Nuvio.
+            val keep by vm.nuvioKeep.collectAsStateWithLifecycle()
+            val lookBusy = run != null && ImportPart.HOME in run.parts
+            Text(
+                "INÍCIO E PÔSTERES DA NUVIO", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.6.sp, fontFamily = Inter,
+                modifier = Modifier.padding(start = 4.dp, top = 8.dp),
+            )
+            LiveItem(
+                "Manter iguais à Nuvio", { vm.setNuvioKeep(!keep) }, icon = Icons.Default.Sync,
+                sub = if (keep) "Confere a conta quando o app abre" else "Só muda quando você mandar", tag = if (keep) "Ligado" else "Desligado",
+            )
+            LiveItem(
+                "Sincronizar agora", { if (run == null) vm.syncNuvioLook() }, icon = Icons.Default.Refresh, busy = lookBusy,
+                sub = if (lookBusy) "Salvando…" else lookSummary(entry),
+            )
+        }
         Text(
             "TRAZER SÓ UMA PARTE", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.6.sp, fontFamily = Inter,
             modifier = Modifier.padding(start = 4.dp, top = 8.dp),
@@ -559,6 +584,13 @@ private fun MorePanel(a: Account, st: AccountsViewModel.Ui, vm: AccountsViewMode
     )
 }
 
+/** Resumo da última Início e pôsteres da Nuvio ("19 fileiras ordenadas e 2 escondidas, modelo de pôster ligado"). */
+private fun lookSummary(e: com.joabtv.app.data.accounts.ImportEntry?): String {
+    val parts = listOf(ImportPart.HOME, ImportPart.POSTERS).mapNotNull { p -> e?.part(p)?.let { partSummary(p, it).text } }
+    if (parts.isEmpty()) return "Traz a Início e os pôsteres da conta"
+    return parts.mapIndexed { i, t -> if (i == 0) t else t.replaceFirstChar { it.lowercaseChar() } }.joinToString(", ")
+}
+
 /** Linha de baixo do item Sincronizar histórico. */
 private fun syncText(s: com.joabtv.app.data.sync.HistorySync.Status?): String = when {
     s == null || !s.enabled -> "Desligado. O histórico fica só neste aparelho"
@@ -584,6 +616,8 @@ private fun partIcon(p: ImportPart) = when (p) {
     ImportPart.LIBRARY -> Icons.Default.Dashboard
     ImportPart.COLLECTIONS -> Icons.Default.Dashboard
     ImportPart.DEBRID -> Icons.Default.Key
+    ImportPart.HOME -> Icons.Default.Dashboard
+    ImportPart.POSTERS -> Icons.Default.Tune
 }
 
 // ── Painel O que veio ───────────────────────────────────────────────────────

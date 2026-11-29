@@ -67,6 +67,8 @@ import com.joabtv.app.data.live.LiveProgram
 import com.joabtv.app.data.live.LiveSource
 import com.joabtv.app.data.live.LiveStream
 import com.joabtv.app.data.live.LiveTvRepository
+import com.joabtv.app.ui.movies.PlayerChipItem
+import com.joabtv.app.ui.movies.WebPlayerIcons
 import com.joabtv.app.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -101,6 +103,10 @@ fun LivePlayerScreen(channelId: String, onBack: () -> Unit, viewModel: LivePlaye
     var overlay by remember { mutableStateOf(true) }
     var panel by remember { mutableStateOf(false) }
     var wideGuide by remember { mutableStateOf(false) }
+    // Guia em grade de horários (a tecla GUIA e o botão Guia abrem ele). Na TV os controles do player têm foco próprio, decidido pelas setas.
+    var gridGuide by remember { mutableStateOf(false) }
+    var chipIndex by remember { mutableIntStateOf(0) }
+    var chipsActive by remember { mutableStateOf(false) }
     var choice by remember { mutableStateOf<String?>(null) }
     var sourceOptions by remember { mutableStateOf<List<LiveStream>>(emptyList()) }
     var sourceBusy by remember { mutableStateOf(false) }
@@ -206,9 +212,14 @@ fun LivePlayerScreen(channelId: String, onBack: () -> Unit, viewModel: LivePlaye
             delay(5_000)
             if (isTv) rootFocus.requestFocus()
             overlay = false
+            chipsActive = false
         }
     }
     LaunchedEffect(Unit) { if (isTv) rootFocus.requestFocus() }
+    // A dica das teclas aparece só nas primeiras aberturas na TV e depois some, para não sujar a imagem.
+    val hintViews = remember { if (isTv) context.getSharedPreferences("live_ui", android.content.Context.MODE_PRIVATE).getInt("hint_views", 0) else 99 }
+    LaunchedEffect(Unit) { if (isTv) context.getSharedPreferences("live_ui", android.content.Context.MODE_PRIVATE).edit().putInt("hint_views", hintViews + 1).apply() }
+    val hintText = if (isTv && hintViews < 4) "OK ou seta para baixo abrem os canais. CH+ e CH- trocam. 0 volta ao anterior." else ""
 
     fun cancelPending() { zapJob?.cancel(); digitJob?.cancel(); zapOffset = 0; digits = "" }
     fun tune(id: String) {
@@ -240,7 +251,7 @@ fun LivePlayerScreen(channelId: String, onBack: () -> Unit, viewModel: LivePlaye
         digits += d.toString()
         digitJob?.cancel(); digitJob = playbackScope.launch { delay(1_500); confirmNumber() }
     }
-    fun showPanel(wide: Boolean) { cancelPending(); wideGuide = wide; panel = true; overlay = true }
+    fun showPanel(wide: Boolean, grid: Boolean = false) { cancelPending(); wideGuide = wide && !grid; gridGuide = grid; panel = true; overlay = true; chipsActive = false }
     fun closeLayer() {
         when {
             choice != null -> choice = null
@@ -264,6 +275,25 @@ fun LivePlayerScreen(channelId: String, onBack: () -> Unit, viewModel: LivePlaye
     }
     BackHandler(onBack = ::closeLayer)
 
+    // Controles da TV, só ícones e o nome no que está marcado. O botão principal (pausar) é o redondo e branco do meio.
+    val isFavorite = channel != null && channel.id in st.favorites
+    val tvChips: List<PlayerChipItem> = if (!isTv) emptyList() else buildList {
+        add(PlayerChipItem(WebPlayerIcons.Episodes, "Canais") { showPanel(false) })
+        add(PlayerChipItem(WebPlayerIcons.Grid, "Guia de TV") { showPanel(false, grid = true) })
+        add(PlayerChipItem(WebPlayerIcons.Previous, "Canal anterior") { step(-1) })
+        add(PlayerChipItem(WebPlayerIcons.Next, "Próximo canal") { step(1) })
+        add(PlayerChipItem(WebPlayerIcons.History, "Último canal") { recall() })
+        add(PlayerChipItem(if (isFavorite) Icons.Default.Star else WebPlayerIcons.Star, if (isFavorite) "Favoritado" else "Favoritar", active = isFavorite) { channel?.let { viewModel.toggleFavorite(it.id) } })
+        add(PlayerChipItem(if (paused) Icons.Default.PlayArrow else Icons.Default.Pause, if (paused) "Reproduzir" else "Pausar", main = true) { pause() })
+        add(PlayerChipItem(WebPlayerIcons.Live, "Voltar ao vivo") { uiActivity++; player.seekToDefaultPosition(); player.play(); paused = false })
+        add(PlayerChipItem(WebPlayerIcons.Sources, "Fontes") { sources() })
+        add(PlayerChipItem(WebPlayerIcons.Audio, "Áudio") { choice = "audio" })
+        add(PlayerChipItem(WebPlayerIcons.Subtitles, "Legendas") { choice = "text" })
+        add(PlayerChipItem(WebPlayerIcons.Screen, "Tela") { choice = "aspect" })
+        add(PlayerChipItem(WebPlayerIcons.Info, "Informações") { choice = "info" })
+        add(PlayerChipItem(WebPlayerIcons.Refresh, "Recarregar") { if (!buffering) { retries = 0; channel?.let { play(it) } } })
+    }
+
     Box(
         Modifier.fillMaxSize().background(Color.Black)
             .focusRequester(rootFocus)
@@ -274,12 +304,13 @@ fun LivePlayerScreen(channelId: String, onBack: () -> Unit, viewModel: LivePlaye
                 val d = when (k) { in AndroidKey.KEYCODE_0..AndroidKey.KEYCODE_9 -> k - AndroidKey.KEYCODE_0; in AndroidKey.KEYCODE_NUMPAD_0..AndroidKey.KEYCODE_NUMPAD_9 -> k - AndroidKey.KEYCODE_NUMPAD_0; else -> -1 }
                 when {
                     d >= 0 -> { digit(d); true }
-                    k == AndroidKey.KEYCODE_ESCAPE -> { closeLayer(); true }
+                    // Voltar e Esc fecham uma camada por vez. Tratar Voltar aqui garante que ele fecha o painel mesmo com o foco dentro dele.
+                    k == AndroidKey.KEYCODE_ESCAPE || k == AndroidKey.KEYCODE_BACK -> { if (event.nativeKeyEvent.repeatCount == 0) closeLayer(); true }
                     digits.isNotEmpty() && k in listOf(AndroidKey.KEYCODE_DPAD_CENTER, AndroidKey.KEYCODE_ENTER) -> { confirmNumber(); true }
                     k in listOf(AndroidKey.KEYCODE_CHANNEL_UP, AndroidKey.KEYCODE_PAGE_UP) -> { step(1); true }
                     k in listOf(AndroidKey.KEYCODE_CHANNEL_DOWN, AndroidKey.KEYCODE_PAGE_DOWN) -> { step(-1); true }
                     k == AndroidKey.KEYCODE_LAST_CHANNEL -> { recall(); true }
-                    k == AndroidKey.KEYCODE_GUIDE -> { showPanel(true); true }
+                    k == AndroidKey.KEYCODE_GUIDE -> { if (panel && gridGuide) { panel = false; overlay = true; rootFocus.requestFocus() } else showPanel(false, grid = true); true }
                     k == AndroidKey.KEYCODE_INFO -> { choice = "info"; true }
                     k == AndroidKey.KEYCODE_MEDIA_PLAY_PAUSE -> { if (event.nativeKeyEvent.repeatCount == 0) pause(); true }
                     k == AndroidKey.KEYCODE_MEDIA_PLAY -> { player.play(); paused = false; overlay = true; true }
@@ -287,8 +318,18 @@ fun LivePlayerScreen(channelId: String, onBack: () -> Unit, viewModel: LivePlaye
                     k == AndroidKey.KEYCODE_MEDIA_STOP -> { if (event.nativeKeyEvent.repeatCount == 0) onBack(); true }
                     panel -> false
                     k == AndroidKey.KEYCODE_DPAD_DOWN -> { showPanel(false); true }
-                    k == AndroidKey.KEYCODE_DPAD_UP -> { overlay = true; playbackScope.launch { withFrameNanos { }; runCatching { channelsFocus.requestFocus() } }; true }
-                    k in listOf(AndroidKey.KEYCODE_DPAD_CENTER, AndroidKey.KEYCODE_ENTER) && !controlsFocused -> { showPanel(false); true }
+                    // Os controles de baixo têm foco próprio. Cima os mostra, as setas laterais andam por eles e OK roda o que está marcado.
+                    // Ao mostrar os controles o marcado volta a ser o primeiro (Canais), como no player do webOS.
+                    k == AndroidKey.KEYCODE_DPAD_UP -> { if (!(overlay && chipsActive)) chipIndex = 0; overlay = true; chipsActive = true; true }
+                    k == AndroidKey.KEYCODE_DPAD_LEFT || k == AndroidKey.KEYCODE_DPAD_RIGHT -> {
+                        if (!overlay || !chipsActive) { chipIndex = 0; overlay = true; chipsActive = true }
+                        else chipIndex = (chipIndex + if (k == AndroidKey.KEYCODE_DPAD_RIGHT) 1 else -1).coerceIn(0, (tvChips.size - 1).coerceAtLeast(0))
+                        true
+                    }
+                    k in listOf(AndroidKey.KEYCODE_DPAD_CENTER, AndroidKey.KEYCODE_ENTER) -> {
+                        if (overlay && chipsActive) tvChips.getOrNull(chipIndex)?.onRun?.invoke() else showPanel(false)
+                        true
+                    }
                     else -> false
                 }
             }
@@ -327,7 +368,17 @@ fun LivePlayerScreen(channelId: String, onBack: () -> Unit, viewModel: LivePlaye
         }
 
         AnimatedVisibility(overlay && !panel, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize()) {
+            if (isTv) {
+                val (cur, nxt) = channel?.let { viewModel.nowNext(it.id, now) } ?: (null to null)
+                LiveTvPlayerControls(
+                    channel = channel, number = channel?.let { numbers[it.id] } ?: 0,
+                    source = listOfNotNull(
+                        st.sources.firstOrNull { it.id == channel?.sourceId }?.name,
+                        channel?.subtitle?.takeIf { it.isNotBlank() } ?: channel?.let { LiveTvViewModel.groupLabel(it) }?.takeIf { it.isNotBlank() },
+                    ).joinToString(" · "),
+                    current = cur, next = nxt, nowMs = now, hint = hintText, actions = tvChips, focusedIndex = chipIndex, chipsActive = chipsActive,
+                )
+            } else Box(Modifier.fillMaxSize()) {
                 // Topo com o canal.
                 Row(
                     Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xCC000000), Color.Transparent)))
@@ -337,10 +388,10 @@ fun LivePlayerScreen(channelId: String, onBack: () -> Unit, viewModel: LivePlaye
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar", tint = Color.White) }
-                    if (!channel?.logo.isNullOrBlank()) AsyncImage(channel!!.logo, null, contentScale = ContentScale.Fit, modifier = Modifier.size(40.dp))
+                    if (channel != null) LiveLogo(channel, Modifier.size(40.dp))
                     Column(Modifier.weight(1f)) {
                         Text(channel?.name ?: "Canal", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(listOfNotNull(st.sources.firstOrNull { it.id == channel?.sourceId }?.name, channel?.group?.takeIf { it.isNotBlank() }).joinToString(" · "), color = TextSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(listOfNotNull(st.sources.firstOrNull { it.id == channel?.sourceId }?.name, channel?.subtitle?.takeIf { it.isNotBlank() } ?: channel?.group?.takeIf { it.isNotBlank() }).joinToString(" · "), color = TextSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     val fav = channel != null && channel.id in st.favorites
                     IconButton(onClick = { channel?.let { viewModel.toggleFavorite(it.id) } }, modifier = Modifier.size(48.dp)) {
@@ -376,15 +427,16 @@ fun LivePlayerScreen(channelId: String, onBack: () -> Unit, viewModel: LivePlaye
                             )
                             Text(n?.title ?: "Sem guia para este canal", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        if (n != null) {
+                        // Programa de horário chute (o addon só mandou o título) fica sem hora e sem barra.
+                        if (n != null && !n.approx) {
                             com.joabtv.app.ui.common.ProgressBar(n.progress(now), Modifier.fillMaxWidth(0.7f), height = 3.dp)
                             Text("${hhmm(n.start)} até ${hhmm(n.stop)}", color = TextSecondary, fontSize = 12.sp)
                         }
-                        nx?.let { Text("A seguir ${hhmm(it.start)} ${it.title}", color = TextSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        nx?.let { Text("A seguir " + (if (it.approx) "" else hhmm(it.start) + " ") + it.title, color = TextSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     }
                     LazyRow(Modifier.fillMaxWidth().onFocusChanged { controlsFocused = it.hasFocus }.focusGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         item { com.joabtv.app.ui.common.FilterChipPill("Canais", false, { showPanel(false) }, Modifier.focusRequester(channelsFocus), Icons.Default.LiveTv) }
-                        item { com.joabtv.app.ui.common.FilterChipPill("Guia", false, { showPanel(true) }, icon = Icons.Default.GridView) }
+                        item { com.joabtv.app.ui.common.FilterChipPill("Guia", false, { showPanel(false, grid = true) }, icon = Icons.Default.GridView) }
                         item { com.joabtv.app.ui.common.FilterChipPill("Canal anterior", false, { step(-1) }, icon = Icons.Default.SkipPrevious) }
                         item { com.joabtv.app.ui.common.FilterChipPill("Próximo canal", false, { step(1) }, icon = Icons.Default.SkipNext) }
                         item { com.joabtv.app.ui.common.FilterChipPill("Último canal", false, ::recall, icon = Icons.Default.History) }
@@ -402,16 +454,21 @@ fun LivePlayerScreen(channelId: String, onBack: () -> Unit, viewModel: LivePlaye
         }
 
         AnimatedVisibility(panel, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.CenterEnd)) {
-            LivePlayerChannelPanel(
-                state = st, rows = browsed, filter = browserFilter, currentId = currentId, numbers = numbers,
-                now = now, wide = wideGuide, buffering = buffering,
-                onFilter = { browserFilter = it; viewModel.savePlayerFilter(it) }, onPlay = ::tune,
-                onFavorite = viewModel::toggleFavorite, onWide = { wideGuide = !wideGuide },
-                onClose = { panel = false; overlay = true; if (isTv) rootFocus.requestFocus() },
-                onSource = { choice = "filterSource" }, onGroup = { choice = "filterGroup" }, onTyping = { typing = it },
-                onProgram = { c, p -> programInfo = c to p; choice = "program" },
-                onGuide = viewModel::ensureGuide,
-            )
+            val channelPanel: @Composable () -> Unit = {
+                LivePlayerChannelPanel(
+                    state = st, rows = browsed, filter = browserFilter, currentId = currentId, numbers = numbers,
+                    now = now, wide = wideGuide, grid = gridGuide, buffering = buffering,
+                    onFilter = { browserFilter = it; viewModel.savePlayerFilter(it) }, onPlay = ::tune,
+                    onFavorite = viewModel::toggleFavorite, onWide = { wideGuide = !wideGuide; gridGuide = false },
+                    onGrid = { gridGuide = !gridGuide; wideGuide = false },
+                    onClose = { panel = false; overlay = true; if (isTv) rootFocus.requestFocus() },
+                    onSource = { choice = "filterSource" }, onGroup = { choice = "filterGroup" }, onTyping = { typing = it },
+                    onProgram = { c, p -> programInfo = c to p; choice = "program" },
+                    onGuide = viewModel::ensureGuide,
+                )
+            }
+            // Na TV o painel segue a escala do webOS, em vez do celular esticado.
+            if (isTv) com.joabtv.app.ui.tv.TvScaled(channelPanel) else channelPanel()
         }
 
         if (digits.isNotEmpty() || zapOffset != 0) {
@@ -431,7 +488,7 @@ fun LivePlayerScreen(channelId: String, onBack: () -> Unit, viewModel: LivePlaye
                 st.sources.filter { it.enabled }.map { source -> LivePlayerOption(source.name, selected = browserFilter.sourceId == source.id) { browserFilter = browserFilter.copy(sourceId = source.id, group = ""); viewModel.savePlayerFilter(browserFilter); choice = null } }
             "filterGroup" -> listOf(LivePlayerOption("Todos os grupos", selected = browserFilter.group.isBlank()) { browserFilter = browserFilter.copy(group = ""); viewModel.savePlayerFilter(browserFilter); choice = null }) +
                 st.channels.filter { browserFilter.sourceId.isBlank() || it.sourceId == browserFilter.sourceId }.flatMap(LiveChannelBrowser::groups).distinct().map { group -> LivePlayerOption(group, selected = browserFilter.group == group) { browserFilter = browserFilter.copy(group = group); viewModel.savePlayerFilter(browserFilter); choice = null } }
-            "sources" -> sourceOptions.map { stream -> LivePlayerOption(stream.label, selected = sourceLabel == stream.label) { choice = null; channel?.let { retries = 0; play(it, stream) } } }
+            "sources" -> sourceOptions.map { stream -> LivePlayerOption(stream.label, stream.sub, selected = sourceLabel == stream.label) { choice = null; channel?.let { retries = 0; play(it, stream) } } }
             "aspect" -> listOf("fit" to "Ajustar", "fill" to "Preencher", "zoom" to "Aproximar", "stretch" to "Esticar").map { (key, label) -> LivePlayerOption(label, selected = aspect == key) { aspect = key; choice = null } }
             "audio", "text" -> {
                 val type = if (menu == "audio") C.TRACK_TYPE_AUDIO else C.TRACK_TYPE_TEXT
@@ -457,7 +514,8 @@ fun LivePlayerScreen(channelId: String, onBack: () -> Unit, viewModel: LivePlaye
             )
         }
         val title = when (menu) { "filterSource" -> "Fontes de canais"; "filterGroup" -> "Grupos"; "sources" -> "Fontes da transmissão"; "aspect" -> "Proporção da imagem"; "audio" -> "Áudio"; "text" -> "Legendas"; "program" -> "Programação"; else -> "Informações do canal" }
-        LivePlayerOptions(title, options, menu == "sources" && sourceBusy, if (menu == "sources") sourceError else null) { choice = null }
+        val menuContent: @Composable () -> Unit = { LivePlayerOptions(title, options, menu == "sources" && sourceBusy, if (menu == "sources") sourceError else null) { choice = null } }
+        if (isTv) com.joabtv.app.ui.tv.TvScaled(menuContent) else menuContent()
     }
 }
 
@@ -496,8 +554,8 @@ private fun LivePlayerOptions(title: String, items: List<LivePlayerOption>, busy
 @Composable
 private fun LivePlayerChannelPanel(
     state: LiveTvRepository.State, rows: List<LiveChannel>, filter: LiveBrowseFilter, currentId: String, numbers: Map<String, Int>,
-    now: Long, wide: Boolean, buffering: Boolean, onFilter: (LiveBrowseFilter) -> Unit, onPlay: (String) -> Unit,
-    onFavorite: (String) -> Unit, onWide: () -> Unit, onClose: () -> Unit, onSource: () -> Unit, onGroup: () -> Unit,
+    now: Long, wide: Boolean, grid: Boolean, buffering: Boolean, onFilter: (LiveBrowseFilter) -> Unit, onPlay: (String) -> Unit,
+    onFavorite: (String) -> Unit, onWide: () -> Unit, onGrid: () -> Unit, onClose: () -> Unit, onSource: () -> Unit, onGroup: () -> Unit,
     onTyping: (Boolean) -> Unit, onProgram: (LiveChannel, LiveProgram) -> Unit,
     onGuide: (String) -> Unit,
 ) {
@@ -519,11 +577,11 @@ private fun LivePlayerChannelPanel(
     }
     DisposableEffect(Unit) { onDispose { onTyping(false) } }
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
-        val width = if (wide) maxWidth * .96f else minOf(maxWidth * .92f, 460.dp)
+        val width = if (wide || grid) maxWidth * .96f else minOf(maxWidth * .92f, 460.dp)
         Column(Modifier.fillMaxHeight().width(width).background(BackgroundCard).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Horizontal)).padding(16.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(if (wide) "Guia de canais" else "Canais", color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    Text(if (grid) "Guia de TV" else if (wide) "Guia de canais" else "Canais", color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                     Text("${rows.size} canais", color = TextSecondary, fontSize = 14.sp)
                 }
                 IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Fechar canais", tint = TextPrimary) }
@@ -533,7 +591,11 @@ private fun LivePlayerChannelPanel(
                 item { com.joabtv.app.ui.common.FilterChipPill(names[filter.sourceId] ?: "Todas as fontes", filter.sourceId.isNotBlank(), onSource) }
                 item { com.joabtv.app.ui.common.FilterChipPill(filter.group.ifBlank { "Todos os grupos" }, filter.group.isNotBlank(), onGroup) }
                 item { com.joabtv.app.ui.common.FilterChipPill("Buscar", searching || filter.query.isNotBlank(), { searching = !searching }, icon = Icons.Default.Search) }
-                item { com.joabtv.app.ui.common.FilterChipPill(if (wide) "Lista compacta" else "Guia completo", wide, onWide) }
+                if (grid) item { com.joabtv.app.ui.common.FilterChipPill("Lista de canais", false, onGrid, icon = Icons.Default.List) }
+                else {
+                    item { com.joabtv.app.ui.common.FilterChipPill(if (wide) "Lista compacta" else "Programação do canal", wide, onWide) }
+                    item { com.joabtv.app.ui.common.FilterChipPill("Grade de horários", false, onGrid, icon = Icons.Default.GridView) }
+                }
                 if (filter != LiveBrowseFilter()) item { com.joabtv.app.ui.common.FilterChipPill("Limpar filtros", false, { onFilter(LiveBrowseFilter()) }) }
             }
             if (searching || filter.query.isNotBlank()) OutlinedTextField(
@@ -541,7 +603,10 @@ private fun LivePlayerChannelPanel(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp).onFocusChanged { searchHasFocus = it.isFocused; onTyping(it.isFocused) },
                 colors = OutlinedTextFieldDefaults.colors(focusedTextColor = TextPrimary, unfocusedTextColor = TextPrimary, focusedBorderColor = Accent, unfocusedBorderColor = Border, cursorColor = Accent),
             )
-            Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            if (grid) LiveGuideGrid(
+                rows, state.epg, state.favorites, numbers, names, currentId, now, onPlay, onFavorite, onGuide,
+                Modifier.fillMaxWidth().weight(1f),
+            ) else Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                 LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (rows.isEmpty()) item { Text("Nenhum canal neste filtro. Use Limpar filtros para ver todos.", color = TextSecondary, modifier = Modifier.padding(16.dp)) }
                     itemsIndexed(rows, key = { _, c -> c.id }) { _, c ->
@@ -559,11 +624,11 @@ private fun LivePlayerChannelPanel(
                             .clickable { onPlay(c.id) }.padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text("${numbers[c.id] ?: ""}", color = TextSecondary, fontSize = 13.sp, modifier = Modifier.widthIn(min = 24.dp))
-                            if (c.logo.isNotBlank()) AsyncImage(c.logo, null, contentScale = ContentScale.Fit, modifier = Modifier.size(42.dp))
+                            LiveLogo(c, Modifier.size(42.dp))
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(c.name, color = TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(current?.title ?: "Programação não informada", color = TextSecondary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(names[c.sourceId].orEmpty() + next?.let { " · A seguir ${hhmm(it.start)} ${it.title}" }.orEmpty(), color = TextTertiary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(names[c.sourceId].orEmpty() + next?.let { " · A seguir " + (if (it.approx) "" else hhmm(it.start) + " ") + it.title }.orEmpty(), color = TextTertiary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 if (active) Text(if (buffering) "Abrindo…" else "No ar", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -575,7 +640,7 @@ private fun LivePlayerChannelPanel(
                 if (wide && focused != null) {
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         Text(focused.name, color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                        Text(listOfNotNull(names[focused.sourceId], focused.group.takeIf { it.isNotBlank() }).joinToString(" · "), color = TextSecondary, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp))
+                        Text(listOfNotNull(names[focused.sourceId], focused.subtitle.takeIf { it.isNotBlank() } ?: focused.group.takeIf { it.isNotBlank() }).joinToString(" · "), color = TextSecondary, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp))
                         com.joabtv.app.ui.common.JoabButton(if (focused.id == currentId) "Continuar assistindo" else "Assistir canal", { onPlay(focused.id) }, compact = true)
                         Text("Programação", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 14.dp))
                         val programs = state.epg[focused.id].orEmpty().filter { it.stop > now }
@@ -583,7 +648,7 @@ private fun LivePlayerChannelPanel(
                             if (programs.isEmpty()) item { Text("A fonte ainda não informou a programação deste canal.", color = TextSecondary) }
                             itemsIndexed(programs) { _, p ->
                                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (p.isNow(now)) AccentSoft else Surface2).clickable { onProgram(focused, p) }.padding(14.dp)) {
-                                    Text("${hhmm(p.start)} até ${hhmm(p.stop)}" + if (p.isNow(now)) " · Agora" else "", color = TextSecondary, fontSize = 14.sp)
+                                    Text((if (p.approx) "" else "${hhmm(p.start)} até ${hhmm(p.stop)}") + if (p.isNow(now)) (if (p.approx) "Agora" else " · Agora") else "", color = TextSecondary, fontSize = 14.sp)
                                     Text(p.title, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.padding(top = 5.dp))
                                     if (p.desc.isNotBlank()) Text(p.desc, color = TextSecondary, fontSize = 14.sp, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
                                 }

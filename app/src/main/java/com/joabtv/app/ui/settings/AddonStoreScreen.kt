@@ -1,5 +1,6 @@
 package com.joabtv.app.ui.settings
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import com.joabtv.app.ui.common.topInsetsPadding
 import androidx.compose.foundation.border
@@ -25,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -67,6 +69,12 @@ fun AddonStoreScreen(onBack: () -> Unit, onOpenHome: () -> Unit = {}, vm: AddonS
     var removeAsk by remember { mutableStateOf<CommunityAddon?>(null) }
     val rowsFocus = remember { FocusRequester() }
     val tv = com.joabtv.app.ui.common.LocalIsTv.current
+    // Na TV a lista tem centenas de addons e subir um cartão por vez até os filtros não dá. Voltar de dentro da lista ou da ficha
+    // leva o foco ao filtro marcado. Nos filtros o Voltar sai da tela, como sempre.
+    val chipFocus = remember { FocusRequester() }
+    var listFocused by remember { mutableStateOf(false) }
+    var panelFocused by remember { mutableStateOf(false) }
+    BackHandler(enabled = tv && (listFocused || panelFocused)) { runCatching { chipFocus.requestFocus() } }
     // Recém instalado, o foco da TV vai a Escolher fileiras.
     LaunchedEffect(st.justInstalled) {
         if (st.justInstalled == null) return@LaunchedEffect
@@ -92,7 +100,7 @@ fun AddonStoreScreen(onBack: () -> Unit, onOpenHome: () -> Unit = {}, vm: AddonS
             val wide = maxWidth >= 700.dp
             Row(Modifier.fillMaxSize()) {
                 Column(Modifier.weight(1f).fillMaxHeight()) {
-                    StoreHeader(st, vm, onBack, list.size)
+                    StoreHeader(st, vm, onBack, list.size, chipFocus)
                     when {
                         st.loading && st.all.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -105,7 +113,7 @@ fun AddonStoreScreen(onBack: () -> Unit, onOpenHome: () -> Unit = {}, vm: AddonS
                                 color = TextSecondary, fontSize = 15.sp)
                         }
                         else -> LazyColumn(
-                            Modifier.fillMaxSize(),
+                            Modifier.fillMaxSize().onFocusChanged { listFocused = it.hasFocus },
                             contentPadding = PaddingValues(start = com.joabtv.app.ui.common.pagePadding(), end = com.joabtv.app.ui.common.pagePadding(), bottom = 32.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
@@ -125,7 +133,7 @@ fun AddonStoreScreen(onBack: () -> Unit, onOpenHome: () -> Unit = {}, vm: AddonS
                 }
                 if (wide) {
                     Box(
-                        Modifier.width(380.dp).fillMaxHeight().padding(top = 16.dp, end = 24.dp, bottom = 16.dp),
+                        Modifier.width(380.dp).fillMaxHeight().padding(top = 16.dp, end = 24.dp, bottom = 16.dp).onFocusChanged { panelFocused = it.hasFocus },
                     ) {
                         val sel = st.selected
                         if (sel == null) {
@@ -189,7 +197,7 @@ private class DetailActions(
 )
 
 @Composable
-private fun StoreHeader(st: AddonStoreViewModel.UiState, vm: AddonStoreViewModel, onBack: () -> Unit, count: Int) {
+private fun StoreHeader(st: AddonStoreViewModel.UiState, vm: AddonStoreViewModel, onBack: () -> Unit, count: Int, chipFocus: FocusRequester) {
     Column(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
         Row(
             Modifier.fillMaxWidth().padding(start = 8.dp, end = com.joabtv.app.ui.common.pagePadding(), top = 10.dp),
@@ -232,7 +240,10 @@ private fun StoreHeader(st: AddonStoreViewModel.UiState, vm: AddonStoreViewModel
             modifier = Modifier.padding(top = 6.dp),
         ) {
             items(AddonStoreViewModel.Show.entries.toList()) { s ->
-                com.joabtv.app.ui.common.FilterChipPill(s.label, st.show == s, onClick = { vm.setShow(s) })
+                com.joabtv.app.ui.common.FilterChipPill(
+                    s.label, st.show == s, onClick = { vm.setShow(s) },
+                    modifier = if (st.show == s) Modifier.focusRequester(chipFocus) else Modifier,
+                )
             }
         }
     }

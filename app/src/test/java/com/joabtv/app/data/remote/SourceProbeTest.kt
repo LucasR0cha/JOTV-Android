@@ -96,7 +96,7 @@ class SourceProbeTest {
         SourceFacts(url, addon, label, rank, probe, wrong)
     private fun ok(ms: Long, h: Int = 0) = ProbeResult(true, ms, 0.0, h)
 
-    @Test fun bestPegaMaiorResolucaoRapidaNoIdiomaDaPrimeira() {
+    @Test fun bestPegaMaiorResolucaoRapidaNoIdiomaPreferido() {
         val list = listOf(
             f("a", label = "Dublado", rank = 720, probe = ok(500)),
             f("b", label = "Legendado", rank = 2160, probe = ok(300)),      // outro idioma
@@ -105,7 +105,7 @@ class SourceProbeTest {
             f("e", label = "Dublado", rank = 2160, probe = ProbeResult(false, 10, 0.0, 0)), // morta
             f("g", label = "Dublado", rank = 2160, wrong = true),           // outro filme
         )
-        assertEquals(2, bestIndex(list))
+        assertEquals(2, bestIndex(list, audio = "dub"))
     }
 
     @Test fun bestDesempataPelaMaisRapida() {
@@ -127,38 +127,28 @@ class SourceProbeTest {
         assertEquals(2, bestIndex(list))
     }
 
-    @Test fun bestTudoRuim() {
-        assertEquals(1, bestIndex(listOf(f("a", wrong = true), f("b", probe = ProbeResult(false, 1, 0.0, 0)))))
-        assertEquals(0, bestIndex(listOf(f("a", wrong = true))))
-        assertEquals(0, bestIndex(emptyList()))
+    @Test fun fontesMortasEOOutroFilmeNaoSaoElegiveis() {
+        assertEquals(-1, bestIndex(listOf(f("a", wrong = true), f("b", probe = ProbeResult(false, 1, 0.0, 0)))))
+        assertEquals(-1, bestIndex(emptyList()))
     }
 
-    @Test fun espelho() {
+    @Test fun limiteEAudioTemPrioridadeSobreFonteSalvaEVelocidade() {
         val list = listOf(
-            f("http://neon", addon = "Frost", label = "Dublado", rank = 1080),
-            f("http://leg", addon = "Frost", label = "Legendado", rank = 1080),   // outro idioma
-            f("http://fenix", addon = "Fenix", label = "Dublado", rank = 1080),   // outro addon
-            f("http://4k", addon = "Frost", label = "Dublado", rank = 2160),      // outra resolução
-            f("http://carbon", addon = "Frost", label = "Dublado", rank = 0),     // desconhecida conta
-            f("http://azure", addon = "Frost", label = "Dublado", rank = 1080),
+            f("4k", label = "Dublado", rank = 2160, probe = ok(100)),
+            f("en", label = "Legendado", rank = 1080, probe = ok(200)),
+            f("pt", label = "PORT", rank = 1080),
         )
-        assertEquals(4, sameMirror(list, 0, setOf("http://neon")))
-        assertEquals(5, sameMirror(list, 0, setOf("http://neon", "http://carbon")))
-        assertEquals(-1, sameMirror(list, 0, setOf("http://neon", "http://carbon", "http://azure")))
+        assertEquals(2, bestIndex(list, 1080, "dub", preferUrl = "4k"))
+        assertEquals(2, bestIndex(list, 1080, "dub", preferUrl = "en"))
+        assertEquals(-1, bestIndex(list.take(2), 1080, "dub", early = true))
+        assertEquals(1, bestIndex(list.take(2), 1080, "dub"))
     }
 
-    @Test fun proximaEvitaOutroFilmeEMorta() {
-        val list = listOf(
-            f("a", addon = "X"),
-            f("b", addon = "X"),                        // addon que falhou
-            f("c", addon = "Y", wrong = true),
-            f("d", addon = "Y", probe = ProbeResult(false, 1, 0.0, 0)),
-            f("e", addon = "Y"),
-        )
-        assertEquals(4, nextIndex(list, setOf("a"), setOf("X")))
-        assertEquals(1, nextIndex(list, setOf("a", "e"), setOf("X")))
-        assertEquals(2, nextIndex(list, setOf("a", "b", "d", "e"), emptySet()))
-        assertEquals(-1, nextIndex(list, list.map { it.url }.toSet(), emptySet()))
+    @Test fun alternativaIgnoraTentadasEDemoveAddonQueFalhou() {
+        val list = listOf(f("a", addon = "X"), f("b", addon = "X"), f("c", addon = "Y", wrong = true), f("d", addon = "Y"))
+        assertEquals(3, bestIndex(list, failedAddons = setOf("X")) { it != 0 })
+        assertEquals(1, bestIndex(list, failedAddons = setOf("X")) { it == 1 || it == 2 })
+        assertEquals(-1, bestIndex(list) { it == 2 })
     }
 
     // ── Selos do pôster (mesmas regras do webOS) ──

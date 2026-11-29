@@ -23,4 +23,11 @@ internal object WebPlayerIcons {
     val Previous by lazy { line("Previous", "M19 20L9 12l10-8v16zM5 19V5") }
     val Next by lazy { line("Next", "M5 4l10 8-10 8V4zM19 5v14") }
     val Skip by lazy { line("Skip", "M13 19l9-7-9-7v14zM2 19l9-7-9-7v14z") }
+    // Ao vivo. Guia em grade, favorito, último canal, atualizar, informações e o sinal de transmissão.
+    val Grid by lazy { line("Grid", "M5 4h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM15 4h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM5 14h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1zM15 14h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1z") }
+    val Star by lazy { line("Star", "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9L12 3z") }
+    val History by lazy { line("History", "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2") }
+    val Refresh by lazy { line("Refresh", "M20 4v6h-6M4 20v-6h6M5.6 9A8 8 0 0 1 19 7.4L20 10M18.4 15A8 8 0 0 1 5 16.6L4 14") }
+    val Info by lazy { line("Info", "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 16v-4M12 8h.01") }
+    val Live by lazy { line("Live", "M5.6 18.4a9 9 0 0 1 0-12.8M18.4 5.6a9 9 0 0 1 0 12.8M8.5 15.5a5 5 0 0 1 0-7M15.5 8.5a5 5 0 0 1 0 7M12 12h.01") }
 }

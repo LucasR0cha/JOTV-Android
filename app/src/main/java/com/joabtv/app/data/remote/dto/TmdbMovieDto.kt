@@ -43,6 +43,9 @@ data class TmdbMovieDto(
     @SerializedName("belongs_to_collection") val collection: TmdbCollectionRefDto? = null,
     // Função na equipe (combined_credits.crew). "Director" alimenta a fonte de diretor das coleções.
     val job: String? = null,
+    // Calendário de lançamentos (selo Popular e validade do cache).
+    val popularity: Double? = null,
+    val status: String? = null,
 )
 
 // ── Coleções (franquias) ──
@@ -136,7 +139,12 @@ data class TmdbReleaseCountryDto(
     @SerializedName("iso_3166_1") val country: String = "",
     @SerializedName("release_dates") val dates: List<TmdbReleaseEntryDto> = emptyList(),
 )
-data class TmdbReleaseEntryDto(val certification: String = "")
+data class TmdbReleaseEntryDto(
+    val certification: String = "",
+    // Tipo do lançamento (2 e 3 cinema, 4 digital) e a data, para o calendário.
+    val type: Int? = null,
+    @SerializedName("release_date") val releaseDate: String? = null,
+)
 
 /** Classificação indicativa BR (fallback US). Vazio se não houver. */
 fun TmdbReleaseDatesDto?.certBR(): String {

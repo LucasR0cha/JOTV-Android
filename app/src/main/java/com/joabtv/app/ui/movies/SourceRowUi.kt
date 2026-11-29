@@ -295,7 +295,7 @@ fun CollectionPoster(
     // O número da ordem ocupa o canto, então o pôster sai sem etiqueta (igual ao webOS).
     Box(Modifier.width(128.dp)) {
         com.joabtv.app.ui.common.PosterCard(
-            item = movie, onClick = onClick, modifier = Modifier.fillMaxWidth(), showTag = false,
+            item = movie, onClick = onClick, modifier = Modifier.fillMaxWidth(), showTag = false, screen = com.joabtv.app.data.poster.PosterLook.DETAILS,
             caption = movie.title, sub = if (isCurrent) "Assistindo" else movie.year.ifBlank { "Sem data" }, highlight = isCurrent,
         )
         // Selo da ordem. Accent no filme atual, escuro nos outros.

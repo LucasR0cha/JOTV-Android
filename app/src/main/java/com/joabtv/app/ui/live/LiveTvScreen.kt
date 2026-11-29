@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -38,6 +39,7 @@ import com.joabtv.app.ui.theme.*
 fun LiveTvScreen(
     onPlay: (String) -> Unit,
     onSources: () -> Unit,
+    onGuide: () -> Unit = {},
     viewModel: LiveTvViewModel = hiltViewModel(),
 ) {
     val v by viewModel.view.collectAsStateWithLifecycle()
@@ -70,6 +72,7 @@ fun LiveTvScreen(
                 },
             )
             if (v.hasSources) {
+                com.joabtv.app.ui.common.GlassCircleButton(Icons.Default.GridView, onGuide, contentDescription = "Guia de TV")
                 com.joabtv.app.ui.common.GlassCircleButton(
                     if (searching) Icons.Default.Close else Icons.Default.Search,
                     { searching = !searching; if (!searching) viewModel.setQuery("") },
@@ -166,21 +169,22 @@ private fun ChannelRow(row: LiveRow, now: Long, onClick: () -> Unit, onFavorite:
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(Modifier.size(width = 64.dp, height = 44.dp).clip(RoundedCornerShape(10.dp)).background(Surface2), contentAlignment = Alignment.Center) {
-            if (c.logo.isNotBlank()) AsyncImage(c.logo, c.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(4.dp))
-            else Text(c.name.take(2).uppercase(), color = TextSecondary, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
-        }
+        LiveLogo(c, Modifier.size(width = 64.dp, height = 44.dp), corner = 10.dp, fontSize = 14.sp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(c.name, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val n = row.now
             if (n != null) {
                 Text(n.title, color = TextSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                com.joabtv.app.ui.common.ProgressBar(n.progress(now), Modifier.fillMaxWidth(0.9f), height = 3.dp)
+                // Programa de horário chute (o addon só mandou o título) fica sem barra de progresso.
+                if (!n.approx) com.joabtv.app.ui.common.ProgressBar(n.progress(now), Modifier.fillMaxWidth(0.9f), height = 3.dp)
+            } else if (c.subtitle.isNotBlank()) {
+                // Jogo de addon traz o horário e a competição na segunda linha do nome, que diz mais que os grupos.
+                Text(c.subtitle, color = TextTertiary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             } else if (c.group.isNotBlank()) {
                 Text(LiveTvViewModel.groupLabel(c), color = TextTertiary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             row.next?.let { nx ->
-                Text("A seguir ${hhmm(nx.start)} ${nx.title}", color = TextTertiary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("A seguir " + (if (nx.approx) "" else hhmm(nx.start) + " ") + nx.title, color = TextTertiary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         IconButton(onClick = onFavorite, modifier = Modifier.size(48.dp)) {

@@ -22,6 +22,7 @@ import com.joabtv.app.data.collections.CollectionFolder
 import com.joabtv.app.data.collections.CollectionSource
 import com.joabtv.app.data.collections.MediaCollection
 import com.joabtv.app.data.collections.TmdbSourceType
+import com.joabtv.app.ui.common.forShape
 import com.joabtv.app.ui.theme.*
 
 /** Fileira da Início com as pastas da coleção. */
@@ -50,8 +51,10 @@ private fun tileSize(shape: String) = when (shape) {
  */
 @Composable
 fun FolderTile(folder: CollectionFolder, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val (w, ratio) = tileSize(folder.shape)
+    val (phoneWidth, ratio) = tileSize(folder.shape)
     val tv = com.joabtv.app.ui.common.LocalIsTv.current
+    // Na TV o cartão da pasta tem a medida do pôster da Início. Com os 128 dp do celular ele ficava pequeno ao lado dos outros.
+    val w = if (tv) com.joabtv.app.ui.tv.tvPosterWidth.forShape(folder.shape) else phoneWidth
     val gif = folder.focusGifUrl?.takeIf { folder.focusGifEnabled && it.isNotBlank() }
     val cover = folder.coverImageUrl?.takeIf { it.isNotBlank() }
     val image = if (tv) cover ?: gif else gif ?: cover
@@ -85,14 +88,36 @@ fun FolderTile(folder: CollectionFolder, onClick: () -> Unit, modifier: Modifier
 /** "1 pasta", "3 pastas". */
 fun countOf(n: Int, one: String, many: String): String = "$n " + if (n == 1) one else many
 
-/** Nome da fonte para aba, fileira e editor. */
-fun sourceLabel(s: CollectionSource, catalogName: (CollectionSource) -> String? = { null }): String {
+/**
+ * Nome da fonte para aba, fileira e editor. Com [withKind] o catálogo de addon leva o tipo no fim, como o Nuvio faz
+ * nas fileiras da pasta (o editor não precisa, a linha de baixo dele já diz o tipo).
+ */
+fun sourceLabel(s: CollectionSource, catalogName: (CollectionSource) -> String? = { null }, withKind: Boolean = false): String {
     s.title?.takeIf { it.isNotBlank() }?.let { return it }
     return when {
         s.isTrakt -> "Lista do Trakt"
-        s.isAddon -> (catalogName(s) ?: s.catalogId.orEmpty()) + (s.genre?.let { " · $it" } ?: "")
+        s.isAddon -> addonCatalogLabel(s.type, s.catalogId.orEmpty(), catalogName(s), withKind) + (s.genre?.let { " · $it" } ?: "")
         else -> tmdbTypeLabel(s.tmdbType)
     }
+}
+
+private val KIND_WORD = Regex("filme|s[eé]rie|movie", RegexOption.IGNORE_CASE)
+
+/**
+ * Nome de um catálogo de addon. Sem nome do manifest (ou com o próprio id no lugar dele, que é o que o cache da Início
+ * grava) o id vira texto legível ("snoak_netflix_top10" vira "Snoak netflix top10"). Com [withKind] o tipo entra no
+ * fim ("Netflix · Top 10 · Filmes"), a não ser que o nome já diga ou que o tipo seja outro (anime, canal), que não
+ * tem palavra certa.
+ */
+internal fun addonCatalogLabel(type: String?, catalogId: String, name: String?, withKind: Boolean): String {
+    val base = name?.takeIf { it.isNotBlank() && it != catalogId }
+        ?: catalogId.replace(Regex("[_.\\-]+"), " ").trim().replaceFirstChar { it.uppercase() }
+    val kind = when {
+        type?.endsWith("series") == true -> "Séries"
+        type?.endsWith("movie") == true -> "Filmes"
+        else -> null
+    }
+    return if (!withKind || kind == null || base.isBlank() || KIND_WORD.containsMatchIn(base)) base else "$base · $kind"
 }
 
 fun tmdbTypeLabel(t: TmdbSourceType?): String = when (t) {

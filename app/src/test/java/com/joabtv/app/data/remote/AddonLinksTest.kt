@@ -46,6 +46,28 @@ class AddonLinksTest {
         assertEquals("s1", c[1].name) // sem nome usa o id
     }
 
+    @Test fun nome_do_catalogo_vem_do_manifest_inteiro() {
+        val m = JsonParser.parseString(
+            """{"id":"org.x","catalogs":[
+              {"type":"movie","id":"snoak_netflix_top10_movies","name":"Netflix · Top 10","extra":[{"name":"genre","isRequired":true,"options":["BR"]}]},
+              {"type":"series","id":"snoak_netflix_top10_series","name":"Netflix · Top 10"},
+              {"type":"anime","id":"kitsu","name":"Kitsu"},
+              {"type":"movie","id":"sem_nome"},
+              {"type":"movie","id":"nome_branco","name":"  "}
+            ]}""",
+        ).asJsonObject
+        // Catálogo que exige gênero e tipo fora de filme e série ficam fora do cache da Início, mas o nome existe.
+        assertEquals("Netflix · Top 10", AddonLinks.catalogName(m, "movie", "snoak_netflix_top10_movies"))
+        assertEquals("Netflix · Top 10", AddonLinks.catalogName(m, "series", "snoak_netflix_top10_series"))
+        assertEquals("Kitsu", AddonLinks.catalogName(m, "anime", "kitsu"))
+        // O tipo conta, o mesmo id de outro tipo não é este catálogo.
+        assertNull(AddonLinks.catalogName(m, "series", "snoak_netflix_top10_movies"))
+        assertNull(AddonLinks.catalogName(m, "movie", "sem_nome"))
+        assertNull(AddonLinks.catalogName(m, "movie", "nome_branco"))
+        assertNull(AddonLinks.catalogName(m, "movie", "nao_existe"))
+        assertNull(AddonLinks.catalogName(JsonParser.parseString("""{"id":"org.y"}""").asJsonObject, "movie", "x"))
+    }
+
     @Test fun catalogos_do_descobrir_trazem_os_filtros_do_manifest() {
         val m = JsonParser.parseString(
             """{"id":"org.x","name":"Streaming","catalogs":[

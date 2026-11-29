@@ -25,8 +25,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.sync.withPermit
 import javax.inject.Inject
 
 @HiltViewModel
@@ -42,7 +40,13 @@ class MoviesHomeViewModel @Inject constructor(
     private val posterInfo: com.joabtv.app.data.local.PosterInfo,
     private val continueArt: com.joabtv.app.data.repository.ContinueArtworkRepository,
     trackerSync: com.joabtv.app.data.remote.TrackerSyncService,
+    private val nuvioLook: com.joabtv.app.data.accounts.NuvioLookSync,
 ) : ViewModel() {
+    /** A Início apareceu. Com o Manter igual à Nuvio ligado, o sync confere a conta sozinho. */
+    fun nuvioHomeShown() = nuvioLook.homeShown()
+    /** "Início atualizada pela Nuvio", quando o sync automático aplicou alguma coisa. */
+    val nuvioNotices = nuvioLook.notices
+
     /** Coleções do perfil, para as fileiras de pastas da Início. */
     val collectionsFlow: StateFlow<List<com.joabtv.app.data.collections.MediaCollection>> = collections.flow
 
@@ -551,11 +555,12 @@ class MoviesHomeViewModel @Inject constructor(
                     // Selo do episódio ("T2:E5" -> "T2 E5"), igual ao que a Minha Lista da TV já mostra.
                     val episode = continueList.filter { it.lastEpisode.isNotBlank() }
                         .associate { it.tmdbId to it.lastEpisode.replace(":", " ") }
+                    val posterKeys = items.mapTo(HashSet()) { com.joabtv.app.data.local.posterKey(it) }
                     _uiState.update {
                         it.copy(
                             continueWatching = items, continueProgress = progress,
                             continueRemaining = remaining, continueEpisode = episode,
-                            continueArtwork = it.continueArtwork.filterKeys { key -> items.any { m -> com.joabtv.app.data.local.posterKey(m) == key } },
+                            continueArtwork = it.continueArtwork.filterKeys { it in posterKeys },
                         )
                     }
                 }
@@ -566,36 +571,34 @@ class MoviesHomeViewModel @Inject constructor(
                     if (!done) slots[i] = h
                 }
                 publish(slots.filterNotNull())
-                val permits = kotlinx.coroutines.sync.Semaphore(4)
-                coroutineScope {
-                    list.mapIndexed { i, h -> async {
-                        permits.withPermit {
-                            val resolved = resolveHistoryItem(h, now, watchedBySeries[h.tmdbId].orEmpty())
-                            kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                            slots[i] = resolved
-                            publish(slots.filterNotNull())
-                        }
-                    } }.awaitAll()
+                resolveHomeBatches(list.withIndex().toList(), resolve = { (index, entry) ->
+                    val resolved = resolveHistoryItem(entry, now, watchedBySeries[entry.tmdbId].orEmpty())
+                    if (slots[index] == resolved) null else index to resolved
+                }) { updates ->
+                    updates.forEach { (index, entry) -> slots[index] = entry }
+                    publish(slots.filterNotNull())
                 }
                 val continueList = slots.filterNotNull()
-                val items = _uiState.value.continueWatching
+                val items = _uiState.value.continueWatching.associateBy { it.tmdbId to it.type.name }
                 // Toda vez que o histórico muda, a recomendação é refeita. É isso que faz a
                 // lista acompanhar o que a pessoa anda assistindo.
                 buildRecommendations(list)
-                coroutineScope {
-                    continueList.take(20).map { h -> async {
-                        val item = items.firstOrNull { it.tmdbId == h.tmdbId && it.type.name == h.type } ?: return@async
-                        val art = continueArt.resolve(item, h.lastEpisode)
-                        _uiState.update { current -> current.copy(
-                            continueArtwork = current.continueArtwork + (com.joabtv.app.data.local.posterKey(item) to art),
-                            continueWatching = current.continueWatching.map { m ->
-                                if (m.tmdbId != item.tmdbId || m.type != item.type) m else m.copy(
-                                    title = m.title.ifBlank { art.title }, posterUrl = m.posterUrl.ifBlank { art.posterUrl },
-                                    backdropUrl = m.backdropUrl.ifBlank { art.imageUrl },
-                                )
-                            },
-                        ) }
-                    } }.awaitAll()
+                resolveHomeBatches(continueList.take(20), resolve = { entry ->
+                    items[entry.tmdbId to entry.type]?.let { item ->
+                        com.joabtv.app.data.local.posterKey(item) to continueArt.resolve(item, entry.lastEpisode)
+                    }
+                }) { updates ->
+                    val artwork = updates.toMap()
+                    _uiState.update { current -> current.copy(
+                        continueArtwork = current.continueArtwork + artwork,
+                        continueWatching = current.continueWatching.map { item ->
+                            val art = artwork[com.joabtv.app.data.local.posterKey(item)] ?: return@map item
+                            item.copy(
+                                title = item.title.ifBlank { art.title }, posterUrl = item.posterUrl.ifBlank { art.posterUrl },
+                                backdropUrl = item.backdropUrl.ifBlank { art.imageUrl },
+                            )
+                        },
+                    ) }
                 }
             }
         }

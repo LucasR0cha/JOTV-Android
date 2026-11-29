@@ -200,6 +200,7 @@ fun CatalogConfirm(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
     danger: Boolean = false,
+    cancelLabel: String = "Cancelar",
 ) {
     val cancel = remember { FocusRequester() }
     CatRequestFocus(cancel)
@@ -212,7 +213,7 @@ fun CatalogConfirm(
             Text(body, color = TextSecondary, fontSize = 15.sp, lineHeight = 22.sp)
             Spacer(Modifier.height(4.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)) {
-                JoabButton("Cancelar", onDismiss, Modifier.focusRequester(cancel), compact = true)
+                JoabButton(cancelLabel, onDismiss, Modifier.focusRequester(cancel), compact = true)
                 JoabButton(confirm, onConfirm, tone = if (danger) ButtonTone.DANGER else ButtonTone.PRIMARY, compact = true)
             }
         }

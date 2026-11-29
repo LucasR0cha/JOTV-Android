@@ -59,6 +59,8 @@ class TrackerSyncService @Inject constructor(
                         for (i in 0 until array.length()) array.optJSONObject(i)?.takeIf { it.optString("status") == "plantowatch" }?.let { planned.put(it) }
                         trackerItems(planned.toString(), key != "movies").forEach { importList(it, profile) }
                     }
+                    // Todos os status da biblioteca ficam à parte da Minha Lista, que só recebe o planejo assistir.
+                    if (prefs.profileId.value == profile) prefs.setSimklLibrary(SimklLibrary.encode(SimklLibrary.parse(root)), profile)
                     importSeasonHistory(all, profile)
                 }
                 TrackerProvider.WETRAKR -> syncWetrakr(profile)

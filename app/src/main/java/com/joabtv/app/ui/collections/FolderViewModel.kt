@@ -68,7 +68,7 @@ class FolderViewModel @Inject constructor(
             val catalogs = prefs.addonMetaFlow.value.values
             fun catalogName(s: CollectionSource) = catalogs.firstOrNull { it.id == s.addonId }?.catalogs
                 ?.firstOrNull { it.id == s.catalogId && it.type == s.type }?.name
-            val sourceTabs = folder.sources.map { s -> Tab(s.key, sourceLabel(s, ::catalogName), s) }.distinctBy { it.key }
+            val sourceTabs = folder.sources.map { s -> Tab(s.key, sourceLabel(s, ::catalogName, withKind = true), s) }.distinctBy { it.key }
             val all = if (col.showAllTab && col.tabbed && sourceTabs.size > 1) listOf(Tab("all", "Tudo", null)) else emptyList()
             _state.value = UiState(
                 title = folder.title,
@@ -81,6 +81,13 @@ class FolderViewModel @Inject constructor(
             // Tudo junta as fontes, então todas carregam a primeira página logo de cara.
             sourceTabs.forEach { load(it.key, more = false) }
             rebuildAll()
+            // Nome que o cache da Início não tinha (cache antigo sem id, catálogo que exige gênero). O manifest diz, e o rótulo troca.
+            sourceTabs.mapNotNull { it.source }.filter { it.isAddon && it.title.isNullOrBlank() && catalogName(it) == null }.forEach { s ->
+                viewModelScope.launch {
+                    val name = resolver.catalogName(s) ?: return@launch
+                    update(s.key) { it.copy(label = sourceLabel(s, { name }, withKind = true)) }
+                }
+            }
         }
     }
 

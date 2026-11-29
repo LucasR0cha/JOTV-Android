@@ -117,14 +117,14 @@ internal fun SkipIntroButton(raised: Boolean, label: String = "Pular abertura", 
     }
 }
 
-/** Aviso curto embaixo (#toast). Some sozinho em 4 s. */
+/** Aviso curto embaixo (#toast). Some sozinho em 4 s. [endInset] tira da direita o espaço de um painel lateral aberto, para o aviso não ficar escondido atrás dele. */
 @Composable
-internal fun BoxScope.PlayerToast(msg: String, onDone: () -> Unit) {
+internal fun BoxScope.PlayerToast(msg: String, endInset: Dp = 0.dp, onDone: () -> Unit) {
     LaunchedEffect(msg) { delay(4_000); onDone() }
     Box(
         Modifier
             .align(Alignment.BottomCenter)
-            .padding(bottom = 160.dp, start = 24.dp, end = 24.dp)
+            .padding(bottom = 160.dp, start = 24.dp, end = 24.dp + endInset)
             .widthIn(max = 640.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(Color(0xF71E1E1E))
