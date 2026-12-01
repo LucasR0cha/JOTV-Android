@@ -63,7 +63,38 @@ data class StremioStream(
     val nzbUrl: String = "",
     /** Nome que o addon deu à fonte (traz a etiqueta de debrid, tipo "[RD+] Torrentio"). Sem o resto do texto. */
     val name: String = "",
+    /** Descrição do addon como veio, com as quebras de linha (o formatador do AIOStreams escreve várias linhas). */
+    val description: String = "",
+    /** debrid, usenet, nntp, p2p ou http. */
+    val kind: String = "http",
+    /** true pronto no debrid, false vai baixar, null sem informação. */
+    val cached: Boolean? = null,
+    /** Sigla do serviço da etiqueta ("TB", "RD"). */
+    val service: String = "",
+    /** Agregador (AIOStreams). A ordem que ele manda vale e as fontes dele não se juntam com as de outros addons. */
+    val aggregator: Boolean = false,
+    /** Addon de dentro do agregador ("Comet", "Torrentio"). Vazio fora de agregador. Serve ao filtro e ao cartão. */
+    val origin: String = "",
 )
+
+/** Addon de origem para o filtro. O de dentro do agregador, senão o próprio addon. */
+val StremioStream.filterAddon: String get() = origin.ifBlank { addon }
+
+private val ORIGIN_PIECE = Regex("""🧩\s*([^•+\n|]+)""")
+private val ORIGIN_TAG = Regex("""^[^\[\p{L}\p{N}]*\[[^\]]*\][^\p{L}\p{N}]*""")
+private val ORIGIN_JUNK = Regex("""[^\p{L}\p{N} ._'&-]+""")
+private val ORIGIN_CUT = Regex("""\s+(?:\d{3,4}p|4K|UHD|FHD|HD|SD|\+\d+)\b.*$""", RegexOption.IGNORE_CASE)
+
+/**
+ * Nome do addon de dentro do AIOStreams, lido do nome da fonte. O formatador com 🧩 traz ele logo depois do ícone
+ * ("🧩 Library +3"). O padrão do AIOStreams traz depois da etiqueta do serviço ("[TB⚡] Comet 2160p").
+ */
+internal fun aggregatorOrigin(name: String): String {
+    ORIGIN_PIECE.find(name)?.let { m -> return m.groupValues[1].replace(ORIGIN_JUNK, " ").trim().replace(Regex("\\s+"), " ").take(40) }
+    val line = name.lineSequence().firstOrNull().orEmpty()
+    val rest = line.replace(ORIGIN_TAG, "").replace(ORIGIN_JUNK, " ").trim().replace(Regex("\\s+"), " ")
+    return rest.replace(ORIGIN_CUT, "").trim().take(40)
+}
 
 private data class StremioStreamDto(
     @SerializedName("name") val name: String? = null,
@@ -91,6 +122,7 @@ private data class StremioStreamResponse(
 class StremioAddonService @Inject constructor(
     private val prefs: com.joabtv.app.data.local.PlatformPrefs,
     private val plugins: com.joabtv.app.data.plugins.PluginRepository,
+    private val usenet: com.joabtv.app.data.usenet.UsenetSources,
 ) {
 
     private val gson = Gson()
@@ -121,7 +153,8 @@ class StremioAddonService @Inject constructor(
     /** Nome do addon por base URL (preenchido ao ler o manifest) — usado p/ rotular as fontes. */
     private val addonNames = java.util.concurrent.ConcurrentHashMap<String, String>()
 
-    fun playbackSources(addons: List<String>, type: String): List<String> = addons + plugins.sourceKeys(type)
+    fun playbackSources(addons: List<String>, type: String): List<String> =
+        addons + plugins.sourceKeys(type) + listOfNotNull(com.joabtv.app.data.usenet.UsenetSources.KEY.takeIf { usenet.active() })
     fun beginPluginSearch(type: String, tmdbId: Int, season: Int? = null, episode: Int? = null): Long = plugins.beginSearch(type, tmdbId, season, episode)
     fun pluginSearchSnapshot(): Long = plugins.searchSnapshot()
 
@@ -179,6 +212,7 @@ class StremioAddonService @Inject constructor(
         pluginSearch: Long? = null,
     ): List<StremioStream> = withContext(Dispatchers.IO) { coroutineScope {
         if (baseOrManifest.startsWith("plugin:")) return@coroutineScope plugins.streams(baseOrManifest, type, tmdbId, season, episode, pluginSearch)
+        if (baseOrManifest == com.joabtv.app.data.usenet.UsenetSources.KEY) return@coroutineScope usenet.search(type, imdbId, season, episode)
         // Aceita "tt..." (IMDB) e "tmdb:{id}" (TMDB).
         if (imdbId.isBlank() && tmdbId <= 0) return@coroutineScope emptyList()
         val base = baseOrManifest.trim()
@@ -211,6 +245,8 @@ class StremioAddonService @Inject constructor(
         if (streams.isEmpty()) return@coroutineScope emptyList()
 
         val addonName = nomeD.await() ?: hostOf(base)
+        // AIOStreams já ordena pelas regras que a pessoa montou nele, então a ordem dele vale.
+        val aggregator = streams.any { hint(it.behaviorHints, "bingeGroup")?.startsWith("com.aiostreams") == true }
         val ep = if (type == "series") episode else null
         val sn = if (type == "series") season else null
         streams.mapNotNull { s ->
@@ -248,8 +284,19 @@ class StremioAddonService @Inject constructor(
                 subtitles = parseStreamSubtitles(s.subtitles, url, addonName),
                 nzbUrl = nzb,
                 name = s.name.orEmpty().take(200),
+                description = (s.description ?: s.title).orEmpty().take(2000),
+                kind = when {
+                    nzb.isNotBlank() || USENET.containsMatchIn(s.name.orEmpty()) -> "usenet"
+                    TorrentMagnet.isMagnet(url) -> "p2p"
+                    com.joabtv.app.data.debrid.DebridLinks.isDebridLink(s.name.orEmpty(), url) -> "debrid"
+                    else -> "http"
+                },
+                cached = com.joabtv.app.data.debrid.DebridLinks.cachedState(s.name.orEmpty()),
+                service = com.joabtv.app.data.debrid.DebridLinks.serviceOf(s.name.orEmpty()).orEmpty(),
+                aggregator = aggregator,
+                origin = if (aggregator) aggregatorOrigin(s.name.orEmpty()) else "",
             )
-        }.sortedByDescending { it.qualityRank } // 4K primeiro, depois 1080p, 720p…
+        }.let { list -> if (aggregator) list else list.sortedByDescending { it.qualityRank } } // 4K primeiro, depois 1080p, 720p…
     } }
 
     private fun hostOf(url: String): String = AddonLinks.hostOf(url)
@@ -325,7 +372,7 @@ class StremioAddonService @Inject constructor(
                 // Ordem = a do GERENCIADOR DE ADDONS (slots seguem a lista do usuário) e, dentro
                 // de cada addon, a maior qualidade primeiro. Antes ordenava só por qualidade e
                 // a prioridade que a pessoa montou não valia de nada.
-                onPartial(slots.filterNotNull().flatMap { it.sortedByDescending { s -> s.qualityRank } })
+                onPartial(slots.filterNotNull().flatMap { l -> if (l.firstOrNull()?.aggregator == true) l else l.sortedByDescending { s -> s.qualityRank } })
             }
         }.joinAll()
     }
@@ -429,5 +476,6 @@ class StremioAddonService @Inject constructor(
 
     private companion object {
         const val COMMUNITY_CATALOG = "https://stremio-addons.net/api/addon_catalog/all/stremio-addons.net.json"
+        val USENET = Regex("""📰|\busenet\b|\beasynews\b|\bnzb\b""", RegexOption.IGNORE_CASE)
     }
 }

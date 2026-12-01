@@ -251,6 +251,9 @@ interface TmdbApiService {
         @Query("vote_average.gte")     voteGte: Float? = null,
         @Query("vote_count.gte")       voteCountGte: Int? = 40,
         @Query("primary_release_year") year: Int? = null,
+        // Intervalo de anos (aaaa-mm-dd). Vale junto com o ano único ou no lugar dele.
+        @Query("primary_release_date.gte") releaseGte: String? = null,
+        @Query("primary_release_date.lte") releaseLte: String? = null,
         @Query("certification_country") certCountry: String? = null,
         @Query("certification")        certification: String? = null,
         @Query("language")             lang: String = "pt-BR",
@@ -270,6 +273,8 @@ interface TmdbApiService {
         @Query("vote_average.gte")      voteGte: Float? = null,
         @Query("vote_count.gte")        voteCountGte: Int? = 40,
         @Query("first_air_date_year")   year: Int? = null,
+        @Query("first_air_date.gte")    airGte: String? = null,
+        @Query("first_air_date.lte")    airLte: String? = null,
         @Query("language")              lang: String = "pt-BR",
         @Query("include_adult")         includeAdult: Boolean = false,
         @Query("watch_region")          watchRegion: String = "BR",

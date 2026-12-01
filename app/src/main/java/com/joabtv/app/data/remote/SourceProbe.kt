@@ -39,7 +39,8 @@ internal val PROBE_SKIPPED = ProbeResult(true, 99_999L, 0.0, 0)
  * addon adicionar o torrent na conta (ver [com.joabtv.app.data.debrid.DebridLinks]). null quando pode testar.
  */
 internal fun probeSkipped(url: String): ProbeResult? =
-    if (com.joabtv.app.data.debrid.DebridLinks.urlLooksDebrid(url)) PROBE_SKIPPED else null
+    // NNTP também fica de fora, testar baixaria o NZB e gastaria a cota do indexador.
+    if (com.joabtv.app.data.debrid.DebridLinks.urlLooksDebrid(url) || com.joabtv.app.data.usenet.UsenetSources.isNntp(url)) PROBE_SKIPPED else null
 
 // ── Leitura do cabeçalho MP4 ──────────────────────────────────────────────────
 

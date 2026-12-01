@@ -33,6 +33,15 @@ internal fun canResumePlayback(
 ): Boolean = positionMs > 10_000 && (durationMs <= 0 || positionMs < durationMs * 0.95) &&
     (hasSavedSource || (isSeries && season > 0 && episode > 0))
 
+/**
+ * A página do filme mostra a lista de fontes? Com "Fontes só no player" ([sourcesInPlayer]) a lista some e a troca
+ * fica no painel do player. Ela volta quando as fontes chegaram e o Assistir não tem nenhuma para escolher sozinho
+ * (debrid só com cache, todas de outro filme), senão a pessoa ficaria sem como assistir. Tocar a primeira à força
+ * pularia a trava do debrid e poderia pôr torrent na conta. [canPlay] é o [DetailPrimary.enabled].
+ */
+internal fun showDetailSources(sourcesInPlayer: Boolean, ready: Boolean, hasSources: Boolean, canPlay: Boolean): Boolean =
+    !sourcesInPlayer || (ready && hasSources && !canPlay)
+
 @Composable
 internal fun rememberDetailPrimary(
     item: MovieItem,

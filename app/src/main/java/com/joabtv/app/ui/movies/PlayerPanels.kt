@@ -199,9 +199,13 @@ private fun SourcePanelRow(action: TvPlayerAction, focused: Boolean, movieTitle:
         if (action.isSource) {
             val stream = action.stream ?: com.joabtv.app.data.remote.StremioStream(action.label, "", action.addon,
                 qualityRank = com.joabtv.app.data.remote.qualityRankOf(action.label))
+            val fmt = rememberStreamFormat()
+            val debridShort = rememberDebridShort()
             SourceCard(releaseInfo(stream, movieTitle, action.providers), "", TextTertiary, onClick,
                 selected = action.active, focusedByDpad = focused, manualFocus = true,
-                note = action.sub.ifBlank { null })
+                note = action.sub.ifBlank { null },
+                formatted = remember(stream, fmt) { if (action.stream != null) sourceFormatted(stream, movieTitle, fmt, debridShort) else null },
+                transport = remember(stream, debridShort) { transportOf(stream, debridShort) })
             return@Column
         }
         val config = androidx.compose.ui.platform.LocalConfiguration.current

@@ -69,8 +69,12 @@ internal val SCOPED_KEYS = listOf(
     "pref_audio", "pref_max_quality", "pref_hero_trailer", "trakt_v1",
     "home_layout_v1", "home_hero_v1", "pref_subtitle_on", "pref_sub_lang", "collections_v1",
     "pref_theme", "pref_motion", "pref_menu_style", "pref_menu_addons", "pref_ui_size", "home_keep_v1", "home_seen_v1", "import_log_v1", "pref_auto_switch", "pref_source_timeout", "pref_auto_upgrade", "pref_debrid_cached_only", "pref_simkl_token", "pref_mdblist_key", "pref_wetrakr_key", "pref_publicmetadb_key", "pref_poster_template",
-    "pref_poster_look", "pref_nuvio_keep", "pref_nuvio_keep_ask", "pref_nuvio_sugg_off",
+    "pref_poster_look", "pref_nuvio_keep", "pref_nuvio_keep_ask", "pref_nuvio_sugg_off", SOURCES_IN_PLAYER_KEY,
 )
+
+/** Fontes só no player, por perfil. Desligada de saída, então quem já usa o app continua vendo a lista no detalhe. */
+internal const val SOURCES_IN_PLAYER_KEY = "pref_sources_in_player"
+internal const val SOURCES_IN_PLAYER_DEFAULT = false
 
 @Singleton
 class PlatformPrefs @Inject constructor(
@@ -497,6 +501,11 @@ class PlatformPrefs @Inject constructor(
     var autoSwitchSources: Boolean
         get() = prefs.getBoolean(sk("pref_auto_switch"), true)
         set(value) { prefs.edit().putBoolean(sk("pref_auto_switch"), value).apply() }
+
+    /** Fontes só no player. A página do título fica sem a lista e o Assistir escolhe sozinho (ver showDetailSources). */
+    var sourcesInPlayer: Boolean
+        get() = prefs.getBoolean(sk(SOURCES_IN_PLAYER_KEY), SOURCES_IN_PLAYER_DEFAULT)
+        set(value) { prefs.edit().putBoolean(sk(SOURCES_IN_PLAYER_KEY), value).apply() }
 
     var sourceTimeoutSec: Int
         get() = prefs.getInt(sk("pref_source_timeout"), 12)

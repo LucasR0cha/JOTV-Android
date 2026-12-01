@@ -140,8 +140,10 @@ private fun mediaSourceFactory(context: android.content.Context, headers: Map<St
     }
     val http = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(calls)
         .setDefaultRequestProperties(STREAM_HEADERS.filterKeys { key -> headers.keys.none { it.equals(key, true) } } + headers)
+        .setTransferListener(MediaSpeed.listener)
     // DefaultDataSource delega file://, content:// e asset:// para as fontes locais.
     return DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(context, http))
+        .setLoadErrorHandlingPolicy(SilentLinkPolicy)
 }
 
 /** Nome curto da fonte para avisos ("FrostStream · Servidor Neon · Dublado"). */
@@ -149,13 +151,41 @@ private fun extName(src: MoviePlayerSource, title: String) =
     parseSourceLabel(src.label, src.addon, sourceQualityRank(src.label), title)
         .let { listOf(it.addon, it.server, it.language) }.filter { it.isNotBlank() }.joinToString(" · ")
 
-// Torrent entrega o começo só depois de achar pares e baixar as primeiras peças, então espera bem mais.
+// Link remoto (direto ou do debrid). O torrent passa pelo 127.0.0.1 e usa o localMediaClient, que espera mais.
+// Antes eram 65 s de espera aqui, e o ExoPlayer ainda tentava de novo, então um link mudo ficava minutos em 0 KB/s.
 private val vodMediaClient by lazy {
     com.joabtv.app.data.remote.AppDns.mediaClient.newBuilder()
-        .connectTimeout(65, java.util.concurrent.TimeUnit.SECONDS)
-        .readTimeout(65, java.util.concurrent.TimeUnit.SECONDS)
+        .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+        .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
         .build()
 }
+
+/**
+ * Link que aceita a conexão e não manda nenhum byte até o prazo de leitura acabar não ganha outra tentativa.
+ * O erro sobe na hora, e o player passa para a próxima fonte ou mostra a tela de erro. Queda no meio do vídeo
+ * (já veio byte) continua com as tentativas de sempre.
+ */
+@OptIn(UnstableApi::class)
+private object SilentLinkPolicy : androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy() {
+    override fun getRetryDelayMsFor(info: androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+        val silent = info.loadEventInfo.bytesLoaded == 0L &&
+            generateSequence(info.exception as Throwable?) { it.cause }.take(6).any { it is java.net.SocketTimeoutException }
+        return if (silent) androidx.media3.common.C.TIME_UNSET else super.getRetryDelayMsFor(info)
+    }
+}
+
+/** Marca de fonte testada nesta abertura. Tocou ganha de não carregou quando a versão tem mais de um link. */
+internal fun testedNoteOf(urls: List<String>, tried: Set<String>, played: Set<String>, wrong: Set<String>): String = when {
+    urls.any { it in wrong } -> "Testada · era de outro título"
+    urls.any { it in played } -> "Testada · tocou"
+    urls.any { it in tried } -> "Testada · não carregou"
+    else -> ""
+}
+
+/** O ExoPlayer não reconheceu o arquivo. Pode ser HLS ou DASH num link sem extensão, e aí vale olhar o começo dele. */
+internal fun unknownFormat(error: androidx.media3.common.PlaybackException) =
+    error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
+        error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED
 
 private val localMediaClient by lazy {
     com.joabtv.app.data.remote.AppDns.mediaClient.newBuilder().readTimeout(150, java.util.concurrent.TimeUnit.SECONDS).build()
@@ -279,6 +309,7 @@ private fun PlayerSourceEffects(s: PlayerSession) = with(s) {
             if (skipSegs?.postCredits?.end?.let { position < it } == true) { showNextPrompt = false; nextPromptEp = -1 }
         }
     }
+    DisposableEffect(Unit) { onDispose { usenetPlayback?.close(); usenetPlayback = null } }
     LaunchedEffect(streamUrl, activeStreamHeaders, reloadToken) {
         val url = streamUrl ?: return@LaunchedEffect
         triedUrls += url
@@ -288,6 +319,30 @@ private fun PlayerSourceEffects(s: PlayerSession) = with(s) {
         readyUrl = null
         playVia = ""
         var play = url
+        usenetPlayback?.close(); usenetPlayback = null
+        // Usenet direto no provedor da pessoa, pelo motor NNTP do app (sem debrid).
+        if (com.joabtv.app.data.usenet.UsenetSources.isNntp(url)) {
+            switching = true
+            debridStatus = "NNTP · baixando o NZB"
+            val opened = runCatching { episodeVm.openUsenet(url) }
+            debridStatus = null
+            if (streamUrl != url) { opened.getOrNull()?.close(); return@LaunchedEffect }
+            val pb = opened.getOrNull()
+            if (pb == null) {
+                toastMsg = opened.exceptionOrNull()?.message ?: "Não foi possível abrir no provedor Usenet"
+                movieErrored = true
+                return@LaunchedEffect
+            }
+            usenetPlayback = pb; playVia = "nntp"
+            val factory = androidx.media3.datasource.DataSource.Factory {
+                com.joabtv.app.data.usenet.UsenetDataSource(pb.media).apply { addTransferListener(MediaSpeed.listener) }
+            }
+            exoPlayer.setMediaSource(androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(factory)
+                .createMediaSource(MediaItem.fromUri("usenet://play/" + android.net.Uri.encode(pb.media.name))))
+            exoPlayer.prepare()
+            if (!didSeek && pendingSeekMs > 0) { exoPlayer.seekTo(pendingSeekMs); didSeek = true }
+            return@LaunchedEffect
+        }
         val nzb = currentSources.firstOrNull { it.url == url }?.stream?.nzbUrl?.takeIf { it.isNotBlank() }
             ?: com.joabtv.app.data.remote.nzbLink(url)
         if (nzb != null) {
@@ -324,8 +379,11 @@ private fun PlayerSourceEffects(s: PlayerSession) = with(s) {
         }
         try {
             val playbackHeaders = if (play == url) activeStreamHeaders else emptyMap()
-            val mime = com.joabtv.app.data.remote.resolvePlaybackMimeType(play, playbackHeaders)
-            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            // O link vai direto para o ExoPlayer. Olhar o começo dele antes custava um pedido inteiro a mais em toda
+            // abertura e troca (até 8 s em link lento). Só HLS ou DASH sem extensão precisam disso, e eles caem no
+            // erro de formato desconhecido, que olha o link e abre de novo (onPlayerError).
+            val mime = sniffedMime[play]
+            playingUri = play; playingHeaders = playbackHeaders
             val item = mediaItemFor(context, play).buildUpon().apply { if (mime != null) setMimeType(mime) }.build()
             exoPlayer.setMediaSource(mediaSourceFactory(context, playbackHeaders).createMediaSource(item))
             exoPlayer.prepare()
@@ -355,6 +413,7 @@ private fun PlayerSourceEffects(s: PlayerSession) = with(s) {
                 if (state == Player.STATE_READY) {
                     duration = exoPlayer.duration.coerceAtLeast(0L); movieStarted = true
                     readyUrl = streamUrl
+                    streamUrl?.let { playedUrls += it }
                     switching = false // novo episódio no ar, tira o loading da troca
                 }
                 if (state == Player.STATE_ENDED) playbackEnded = true
@@ -362,6 +421,22 @@ private fun PlayerSourceEffects(s: PlayerSession) = with(s) {
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 // Falha da melhoria de imagem não é falha da fonte. Desliga a melhoria e segue do mesmo ponto.
                 if (handleImageEffectError(error)) return
+                // Formato desconhecido num link sem extensão. Olha o começo do link uma vez e, se for HLS ou DASH, abre de novo.
+                val uri = playingUri
+                if (uri != null && unknownFormat(error) && sniffTried.add(uri)) {
+                    val headers = playingHeaders
+                    val token = reloadToken
+                    scope.launch {
+                        val mime = com.joabtv.app.data.remote.resolvePlaybackMimeType(uri, headers)
+                        if (token != reloadToken || playingUri != uri) return@launch
+                        if (mime != null) {
+                            sniffedMime[uri] = mime
+                            pendingSeekMs = maxOf(pendingSeekMs, position); didSeek = false
+                            reloadToken++
+                        } else movieErrored = true
+                    }
+                    return
+                }
                 movieErrored = true // fonte direta falhou → tenta a próxima
             }
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
@@ -1007,7 +1082,13 @@ private fun PlayerScreenContent(s: PlayerSession) = with(s) {
                 }
 
                 val p2pText = rememberP2pStatus(if (playVia == "p2p") streamUrl else null, buffering || switching)
-                val p2pStatus = debridStatus ?: p2pText
+                // Tipo da fonte e velocidade da conexão, no carregamento e na linha de baixo do título.
+                val linkBps = rememberLinkSpeed(playVia != "p2p" && streamUrl != null && (buffering || switching || controlsVisible))
+                val kindLine = remember(currentSourceIdx, currentSources, playVia) {
+                    sourceKindLabel(currentSources.getOrNull(currentSourceIdx)?.stream, playVia, episodeVm.debridLabel())
+                }
+                val speedLine = linkBps?.let { "$kindLine · ${speedLabel(it)}" } ?: kindLine
+                val p2pStatus = debridStatus ?: p2pText ?: speedLine.takeIf { linkBps != null }
                 if (buffering || switching) {
                     PlayerLoadingOverlay(
                         bannerUrl = metaBg.ifBlank { backdropUrl }, logoUrl = logoUrl, posterUrl = posterUrl, title = title,
@@ -1035,11 +1116,11 @@ private fun PlayerScreenContent(s: PlayerSession) = with(s) {
                         title = displayTitle,
                         clock = clockLine(System.currentTimeMillis(), position, duration, speeds[speedIdx]),
                         // Info da fonte no player: ADDON · fonte · qualidade detectada.
-                        subtitle = remember(currentSourceIdx, currentSourceLabel, currentSources, title) {
+                        subtitle = remember(currentSourceIdx, currentSourceLabel, currentSources, title, speedLine, p2pText) {
                             val src = currentSources.getOrNull(currentSourceIdx)
                             if (src != null) {
                                 val info = releaseInfo(src.stream ?: com.joabtv.app.data.remote.StremioStream(src.label, src.url, src.addon), title)
-                                listOf(src.addon, info.server).filter { it.isNotBlank() }.distinct().joinToString("  ·  ")
+                                listOf(src.addon, info.server, p2pText ?: speedLine).filter { it.isNotBlank() }.distinct().joinToString("  ·  ")
                             } else
                             currentSourceLabel
                         },
@@ -1299,6 +1380,8 @@ internal class PlayerSession(
     var playVia by run { mutableStateOf("") }
     // Texto do carregando enquanto o debrid prepara o link.
     var debridStatus by run { mutableStateOf<String?>(null) }
+    // Motor NNTP aberto para a fonte atual. Fecha ao trocar de fonte e ao sair do player.
+    var usenetPlayback by run { mutableStateOf<com.joabtv.app.data.usenet.UsenetPlayback?>(null) }
     // Episódio cujo SUCESSOR já foi pré-carregado (1x por episódio).
     var prefetchedEp by run { mutableIntStateOf(-1) }
     // Auto-fallback de FONTE (filme): fonte direta com erro OU que não inicia → tenta a próxima.
@@ -1315,6 +1398,14 @@ internal class PlayerSession(
     val triedUrls = run { mutableSetOf<String>() }
     val failedAddons = run { mutableSetOf<String>() }
     val wrongUrls = run { mutableSetOf<String>() }
+    // Fontes que chegaram a tocar nesta abertura. Com triedUrls dá a marca do painel ("Tocou" ou "Não carregou").
+    val playedUrls = run { mutableStateSetOf<String>() }
+    // Formato descoberto depois que o ExoPlayer não reconheceu o arquivo (HLS ou DASH sem extensão no link).
+    val sniffedMime = run { mutableMapOf<String, String>() }
+    val sniffTried = run { mutableSetOf<String>() }
+    // Link que o ExoPlayer está abrindo agora (o do debrid quando a fonte é torrent) e os cabeçalhos dele.
+    var playingUri: String? = null
+    var playingHeaders: Map<String, String> = emptyMap()
     // A troca automática para qualidade melhor acontece uma vez por vídeo.
     var upgradeDone by run { mutableStateOf(false) }
     var runtimeMin by run { mutableIntStateOf(0) }
@@ -1758,7 +1849,7 @@ internal class PlayerSession(
         curSeason = targetSeason
         curEpisode = targetEp
         prefetchedEp = -1                   // libera o prefetch do sucessor deste episódio
-        triedUrls.clear()
+        triedUrls.clear(); playedUrls.clear()
         triedUrls += chosen.url
         failedAddons.clear(); wrongUrls.clear(); upgradeDone = false
         // Episódio novo desliga o som de outra fonte e a sincronia da legenda. O som salvo
@@ -1854,6 +1945,9 @@ internal class PlayerSession(
         movieStarted = false
         movieErrored = false
         exoPlayer.stop()
+        // A prévia da barra segurava uma conexão aberta no link da fonte velha até sair do player. Host que aceita
+        // uma conexão por vez deixava a fonte nova em 0 KB/s, e só saindo e escolhendo pelo detalhe ela abria.
+        ScrubThumbnailer.release()
         activeUrl = src.url
         streamUrl = src.url
         reloadToken++
@@ -1969,9 +2063,10 @@ internal class PlayerSession(
                 val active = group.members.any { it.url == playing }
                 val src = group.members.firstOrNull { it.url == playing } ?: group.lead
                 add(TvPlayerAction(src.label, true, active, addon = src.addon, stream = src, header = header,
-                    providers = group.members.map { it.addon }.distinct()) {
+                    providers = group.members.map { it.addon }.distinct(), sub = if (active && !sourceFailed) "" else testedNote(group.members.map { it.url })) {
                     val pick = currentSources.indexOfFirst { it.url == src.url && it.addon == src.addon }
-                    if (pick >= 0 && pick != currentSourceIdx) applyMovieSource(pick, manual = true)
+                    // A atual que não abriu pode ser escolhida de novo, e isso tenta outra vez.
+                    if (pick >= 0 && (pick != currentSourceIdx || sourceFailed)) applyMovieSource(pick, manual = true)
                 })
             }
             val now = page.firstOrNull { g -> g.members.any { it.url == playing } }
@@ -1991,6 +2086,9 @@ internal class PlayerSession(
                 sub = "${shown.size - page.size} versões", keepOpen = true) { sourceLimit += 30 })
         }
     }
+
+    /** Marca do cartão para a fonte já testada nesta abertura do player. Vazio para a que ninguém tentou. */
+    fun testedNote(urls: List<String>): String = testedNoteOf(urls, triedUrls, playedUrls, wrongUrls)
 
     // Pílula da barra de filtros do painel de fontes. A de addon liga e desliga, as outras trocam o filtro.
     private fun pickSourceChip(key: String) {

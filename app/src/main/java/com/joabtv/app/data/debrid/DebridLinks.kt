@@ -23,7 +23,8 @@ object DebridLinks {
 
     private fun tagOf(name: String): Tag? {
         TAG.find(name)?.let { m ->
-            val tail = m.groupValues[2]
+            // "[TB] ⚡" (formatador do AIOStreams) põe o estado logo depois do colchete.
+            val tail = m.groupValues[2] + name.substring(m.range.last + 1).take(3)
             return Tag(if (DOWNLOADING.containsMatchIn(tail)) false else if (READY.containsMatchIn(tail)) true else null)
         }
         MARK.find(name)?.let { m -> return Tag(m.groupValues[2].ifEmpty { m.groupValues[3] } == "⚡") }
@@ -37,6 +38,12 @@ object DebridLinks {
     /** O addon marca a fonte como pronta no debrid dele? Sem teste, é assim que ela conta como rápida. */
     fun cachedTag(name: String): Boolean = tagOf(name)?.cached == true
     fun uncachedTag(name: String): Boolean = tagOf(name)?.cached == false
+    /** true pronto, false vai baixar, null sem etiqueta ou sem estado. */
+    fun cachedState(name: String): Boolean? = tagOf(name)?.cached
+
+    /** Sigla do serviço na etiqueta ("TB", "RD"), ou null. */
+    fun serviceOf(name: String): String? =
+        TAG.find(name)?.groupValues?.get(1) ?: MARK.find(name)?.let { it.groupValues[1].ifEmpty { it.groupValues[4] } }
 
     /** O endereço é de resolução de debrid? Nome do serviço no caminho ou na consulta, ou hash de torrent no caminho. */
     fun urlLooksDebrid(url: String): Boolean {

@@ -21,7 +21,8 @@ private fun fileKeyOf(s: StremioStream) =
 
 /** Só agrupa arquivos cuja identidade foi informada. Qualidade igual não prova que é o mesmo vídeo. */
 internal fun groupReleases(streams: List<StremioStream>): List<ReleaseGroup> = streams.groupBy { s ->
-    fileKeyOf(s) ?: "url:${s.url}"
+    // Fonte de agregador fica sozinha, senão o cartão de outro addon assumiria o lugar dela na ordem do AIOStreams.
+    (if (s.aggregator) null else fileKeyOf(s)) ?: "url:${s.url}"
 }.values.map { ReleaseGroup(it) }
 
 /**
@@ -56,16 +57,18 @@ private val RELEASE_USENET_URL = Regex("""^nzb:|^usenet:|\.nzb(\?|$)""", RegexOp
 private val RELEASE_TRUEHD = Regex("\\btrue[ .-]?hd\\b", RegexOption.IGNORE_CASE)
 private val RELEASE_DDP = Regex("\\bddp|e[ .-]?ac3|dd\\+", RegexOption.IGNORE_CASE)
 private val RELEASE_DTS = Regex("\\bdts(?:[ .-]?hd)?\\b", RegexOption.IGNORE_CASE)
-private val RELEASE_CHANNELS = Regex("\\b[257]\\.[01]\\b")
+// Canais colados no codec ("DDP5.1") ou com espaço ("DDP5 1"). Sem dígito antes nem depois, para não pegar "E05 1080p".
+private val RELEASE_CHANNELS = Regex("(?<![\\d.])([257])[. ]([01])(?!\\d)")
 private val RELEASE_SUBBED = Regex("legendad|\\bleg\\b|\\bsubbed\\b", RegexOption.IGNORE_CASE)
 
 internal fun releaseInfo(stream: StremioStream, title: String, providers: List<String> = emptyList()): SourceInfo {
     val text = stream.releaseText.ifBlank { stream.label }.take(3000)
     val base = parseSourceLabel(stream.label, stream.addon, stream.qualityRank, title)
     val quality = stream.qualityRank.takeIf { it > 0 } ?: qualityRankOf(text)
-    val codec = RELEASE_CODEC.find(text)?.value?.uppercase(Locale.ROOT)
+    // "H 265" e "H 264" (com espaço) aparecem em nome de arquivo também.
+    val codec = RELEASE_CODEC.find(text)?.value?.uppercase(Locale.ROOT)?.replace(" ", "")
         ?.replace("X265", "HEVC")?.replace("H.265", "HEVC")?.replace("H265", "HEVC")
-        ?.replace("X264", "H.264")?.replace("AVC", "H.264")
+        ?.replace("X264", "H.264")?.replace("AVC", "H.264")?.replace("H264", "H.264")
     val kind = RELEASE_KIND.find(text)?.value?.uppercase(Locale.ROOT)?.replace("WEBDL", "WEB-DL")
         ?.replace("WEBRIP", "WEBRip")?.replace("BLURAY", "BluRay")
     val badges = buildList {
@@ -77,7 +80,7 @@ internal fun releaseInfo(stream: StremioStream, title: String, providers: List<S
         if (RELEASE_TRUEHD.containsMatchIn(text)) add("TrueHD")
         if (RELEASE_DDP.containsMatchIn(text)) add("DD+")
         if (RELEASE_DTS.containsMatchIn(text)) add("DTS")
-        RELEASE_CHANNELS.find(text)?.value?.let(::add)
+        RELEASE_CHANNELS.find(text)?.let { add("${it.groupValues[1]}.${it.groupValues[2]}") }
     }
     val language = when {
         stream.ptAudio || ptAudio(text) -> "Dublado"
@@ -92,6 +95,8 @@ internal fun releaseInfo(stream: StremioStream, title: String, providers: List<S
     } else RELEASE_SIZE.find(text)?.let { it.groupValues[1].replace('.', ',') + " " + it.groupValues[2].uppercase(Locale.ROOT) }.orEmpty()
     val file = stream.fileName.ifBlank { text.lineSequence().firstOrNull { RELEASE_FILE.containsMatchIn(it) }.orEmpty() }.take(512)
     return base.copy(
+        // Fonte do AIOStreams mostra o addon de dentro dele ("Comet"). O AIOStreams já é o título da seção.
+        addon = stream.origin.ifBlank { base.addon },
         quality = when { quality >= 2160 -> "4K"; quality >= 1440 -> "2K"; quality > 0 -> "${quality}p"; else -> "" },
         server = listOfNotNull(kind, codec).joinToString(" · ").ifBlank { base.server.takeUnless { it == file }.orEmpty() },
         language = language, tags = badges.distinct(), fileName = file, size = size,

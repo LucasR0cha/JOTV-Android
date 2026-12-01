@@ -27,7 +27,11 @@ class EpisodePlayerViewModel @Inject constructor(
     private val prober: com.joabtv.app.data.remote.SourceProber,
     private val debrid: com.joabtv.app.data.debrid.DebridService,
     private val skipSegmentsService: com.joabtv.app.data.remote.SkipSegmentsService,
+    private val usenet: com.joabtv.app.data.usenet.UsenetSources,
 ) : ViewModel() {
+
+    /** Abre a fonte NNTP direto no provedor Usenet. */
+    suspend fun openUsenet(url: String) = usenet.open(url)
 
     suspend fun skipSegments(tmdbId: Int, title: String, type: String, season: Int, episode: Int, durationSec: Double): com.joabtv.app.data.remote.SkipSegments {
         val imdb = imdbId(tmdbId, type).orEmpty()

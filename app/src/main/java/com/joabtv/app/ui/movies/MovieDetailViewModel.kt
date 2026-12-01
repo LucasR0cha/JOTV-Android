@@ -49,6 +49,9 @@ class MovieDetailViewModel @Inject constructor(
         if (!debrid.settings.value.hideUncached || debrid.active() == null) list
         else list.filterNot { st.debridCached[it.url] == false }
 
+    /** Fontes só no player, do perfil ativo. A página do título esconde a lista (ver showDetailSources). */
+    val sourcesInPlayer: Boolean get() = prefs.sourcesInPlayer
+
     /** Índice da fonte do Assistir dentro da lista exibida no detalhe. */
     fun bestSourceIndex(state: UiState, preferUrl: String, early: Boolean): Int =
         com.joabtv.app.data.remote.bestIndex(state.movieFacts(), prefs.maxQuality, prefs.audioPref, preferUrl, early = early) { i ->

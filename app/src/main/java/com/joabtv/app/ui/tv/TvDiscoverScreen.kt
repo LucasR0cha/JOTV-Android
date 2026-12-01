@@ -38,6 +38,7 @@ import com.joabtv.app.ui.common.forShape
 import com.joabtv.app.ui.movies.DiscoverViewModel
 import com.joabtv.app.ui.movies.addonFilterTitle
 import com.joabtv.app.ui.movies.catalogKey
+import com.joabtv.app.ui.movies.yearLabel
 import com.joabtv.app.ui.theme.*
 import java.util.Calendar
 
@@ -82,7 +83,7 @@ fun TvDiscoverScreen(
         add(DiscoverField("kind", "Conteúdo"))
         if (state.kindCatalogs.isNotEmpty()) add(DiscoverField("catalog", "Catálogo"))
         if (catalog != null) catalog.extras.forEach { add(DiscoverField("x:${it.name}", addonFilterTitle(it.name))) }
-        else listOf("sort" to "Ordenar por", "genres" to "Gêneros", "year" to "Ano", "cert" to "Classificação", "rating" to "Nota mínima")
+        else listOf("sort" to "Ordenar por", "genres" to "Gêneros", "year" to "Ano de", "yearTo" to "Ano até", "cert" to "Classificação", "rating" to "Nota mínima")
             .forEach { add(DiscoverField(it.first, it.second)) }
     }
     // A grade segue a forma do primeiro título (retrato, paisagem ou quadrado).
@@ -140,7 +141,8 @@ fun TvDiscoverScreen(
                         id.startsWith("x:") -> state.addonFilters[id.removePrefix("x:")] ?: "Todos"
                         id == "sort" -> sorts.firstOrNull { it.id == state.sort }?.label ?: "Populares"
                         id == "genres" -> genreValue
-                        id == "year" -> state.year?.toString() ?: "Todos"
+                        id == "year" -> state.yearFrom?.toString() ?: "Qualquer"
+                        id == "yearTo" -> state.yearTo?.toString() ?: "Qualquer"
                         id == "cert" -> if (!movie) "Para filmes" else when (state.cert) { "" -> "Todas"; "L" -> "Livre"; else -> "${state.cert} anos" }
                         else -> state.minRating?.let { "${it.toInt()} ou mais" } ?: "Todas"
                     }
@@ -150,7 +152,8 @@ fun TvDiscoverScreen(
                         id.startsWith("x:") -> state.extraValues.containsKey(id.removePrefix("x:"))
                         id == "sort" -> state.sort != DiscoverViewModel.SORT_POPULAR
                         id == "genres" -> state.selectedGenres.isNotEmpty()
-                        id == "year" -> state.year != null
+                        id == "year" -> state.yearFrom != null
+                        id == "yearTo" -> state.yearTo != null
                         id == "cert" -> state.cert.isNotBlank()
                         else -> state.minRating != null
                     }
@@ -166,7 +169,7 @@ fun TvDiscoverScreen(
             }
             val active = if (catalog != null) listOf("${catalog.name}  ·  ${catalog.addonName}") + state.extraValues.values
             else genres + listOfNotNull(
-                state.year?.toString(), state.cert.takeIf { it.isNotBlank() }?.let { if (it == "L") "Livre" else "$it anos" },
+                yearLabel(state.yearFrom, state.yearTo).takeIf { it.isNotBlank() }, state.cert.takeIf { it.isNotBlank() }?.let { if (it == "L") "Livre" else "$it anos" },
                 state.minRating?.let { "Nota ${it.toInt()} ou mais" },
             )
             Text(
@@ -233,7 +236,7 @@ fun TvDiscoverScreen(
                 }.orEmpty()
                 id == "sort" -> sorts
                 id == "genres" -> state.genres.map { FilterChoice(it.id.toString(), it.name) }
-                id == "year" -> listOf(FilterChoice("", "Todos os anos")) + (year downTo 1990).map { FilterChoice(it.toString(), it.toString()) }
+                id == "year" || id == "yearTo" -> listOf(FilterChoice("", "Qualquer ano")) + (year + 1 downTo 1950).map { FilterChoice(it.toString(), it.toString()) }
                 id == "cert" -> listOf(FilterChoice("", "Todas as idades")) + DiscoverViewModel.CERTS.map { FilterChoice(it, if (it == "L") "Livre" else "$it anos") }
                 else -> listOf(FilterChoice("", "Todas as notas")) + (6..9).map { FilterChoice(it.toString(), "$it ou mais") }
             }
@@ -243,14 +246,15 @@ fun TvDiscoverScreen(
                 id.startsWith("x:") -> setOf(state.addonFilters[id.removePrefix("x:")].orEmpty())
                 id == "sort" -> setOf(state.sort)
                 id == "genres" -> state.selectedGenres.map { it.toString() }.toSet()
-                id == "year" -> setOf(state.year?.toString().orEmpty())
+                id == "year" -> setOf(state.yearFrom?.toString().orEmpty())
+                id == "yearTo" -> setOf(state.yearTo?.toString().orEmpty())
                 id == "cert" -> setOf(state.cert)
                 else -> setOf(state.minRating?.toInt()?.toString().orEmpty())
             }
             // Catálogo ocupa a linha inteira por causa do nome do addon. Lista longa de opções divide em mais colunas.
             val columns = when {
                 multi -> 3
-                id == "year" -> 4
+                id == "year" || id == "yearTo" -> 4
                 id == "catalog" -> 1
                 id.startsWith("x:") -> if (options.size > 24) 4 else if (options.size > 8) 3 else 2
                 else -> 2
@@ -268,7 +272,8 @@ fun TvDiscoverScreen(
                     id.startsWith("x:") -> viewModel.setExtra(id.removePrefix("x:"), value)
                     id == "sort" -> viewModel.setSort(value)
                     id == "genres" -> viewModel.setGenres(values.mapNotNull { it.toIntOrNull() }.toSet())
-                    id == "year" -> if (value.toIntOrNull() != state.year) viewModel.setYear(value.toIntOrNull())
+                    id == "year" -> if (value.toIntOrNull() != state.yearFrom) viewModel.setYearRange(value.toIntOrNull(), state.yearTo)
+                    id == "yearTo" -> if (value.toIntOrNull() != state.yearTo) viewModel.setYearRange(state.yearFrom, value.toIntOrNull())
                     id == "cert" -> if (value != state.cert) viewModel.setCert(value)
                     else -> if (value.toFloatOrNull() != state.minRating) viewModel.setMinRating(value.toFloatOrNull())
                 }

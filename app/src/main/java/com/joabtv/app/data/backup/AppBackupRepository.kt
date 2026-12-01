@@ -165,6 +165,7 @@ class AppBackupRepository @Inject constructor(
             put("forcedSubs", prefs.forcedSubs)
             put("heroTrailer", prefs.heroTrailer)
             put("autoSwitch", prefs.autoSwitchSources)
+            put("sourcesInPlayer", prefs.sourcesInPlayer)
             put("switchTimeout", prefs.sourceTimeoutSec)
             put("autoUpgrade", prefs.autoUpgradeQuality)
             put("debridCachedOnly", prefs.debridCachedOnly)
@@ -383,6 +384,7 @@ class AppBackupRepository @Inject constructor(
                     }
                     if (p.has("heroTrailer")) prefs.heroTrailer = p.optBoolean("heroTrailer", prefs.heroTrailer)
                     if (p.has("autoSwitch")) prefs.autoSwitchSources = p.optBoolean("autoSwitch", prefs.autoSwitchSources)
+                    if (p.has("sourcesInPlayer")) prefs.sourcesInPlayer = p.optBoolean("sourcesInPlayer", prefs.sourcesInPlayer)
                     if (p.has("switchTimeout")) prefs.sourceTimeoutSec = p.optInt("switchTimeout", prefs.sourceTimeoutSec)
                     if (p.has("autoUpgrade")) prefs.autoUpgradeQuality = p.optBoolean("autoUpgrade", prefs.autoUpgradeQuality)
                     if (p.has("debridCachedOnly")) prefs.debridCachedOnly = p.optBoolean("debridCachedOnly", prefs.debridCachedOnly)
@@ -437,9 +439,14 @@ class AppBackupRepository @Inject constructor(
             }
         }
 
+    /**
+     * Grava em Downloads, pasta que outros apps leem. Por isso só aceita backup sem chaves e sessões. Backup com chaves
+     * sai pelo seletor de arquivos (a pessoa escolhe o lugar) ou pelo Wi-Fi direto.
+     */
     suspend fun saveToDownloads(filename: String, content: String): Result<String> =
         withContext(Dispatchers.IO) {
             runCatching {
+                require(publicSafe(content)) { "Backup com chaves não vai para Downloads. Use o seletor de arquivos ou o Wi-Fi direto" }
                 val safeName = filename.replace(Regex("[^a-zA-Z0-9._-]"), "_")
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     val values = ContentValues().apply {
@@ -487,6 +494,17 @@ class AppBackupRepository @Inject constructor(
         if (type.equals("series", ignoreCase = true) || type.equals("tv", ignoreCase = true)) "SERIES" else "MOVIE"
 
     companion object {
+        /**
+         * Backup que pode ir para uma pasta que outros apps leem. Sem o bloco de chaves (Trakt, debrid, trackers, TMDB) e sem
+         * senha de fonte ao vivo. JSON que não se lê também fica de fora.
+         */
+        fun publicSafe(content: String): Boolean = runCatching {
+            val root = JSONObject(content)
+            if (root.has("secrets")) return@runCatching false
+            val sources = root.optJSONObject("live")?.optJSONArray("sources") ?: return@runCatching true
+            (0 until sources.length()).none { sources.optJSONObject(it)?.optString("pass").orEmpty().isNotEmpty() }
+        }.getOrDefault(false)
+
         const val FORMAT = "jotv.backup"
         /** 2 leva fontes ao vivo e o catálogo JOTV do perfil. O leitor aceita de 1 até esta. */
         const val VERSION = 2

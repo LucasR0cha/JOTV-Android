@@ -64,6 +64,8 @@ private sealed class MoviesRoute(val route: String) {
     object Settings : MoviesRoute("movies_settings")
     object Addons : MoviesRoute("movies_addons")
     object Plugins : MoviesRoute("movies_plugins")
+    object StreamFormat : MoviesRoute("movies_stream_format")
+    object Usenet : MoviesRoute("movies_usenet")
     object AddonStore : MoviesRoute("movies_addon_store")
     object MinhaLista : MoviesRoute("movies_minha_lista")
     object Descobrir : MoviesRoute("movies_descobrir")
@@ -393,6 +395,8 @@ fun MoviesNavigation(
                         onPlatformChanged = onRestartApp,
                         onOpenAddons      = { navController.navigate(MoviesRoute.Addons.route) },
                         onOpenPlugins     = { navController.navigate(MoviesRoute.Plugins.route) },
+                        onOpenStreamFormat = { navController.navigate(MoviesRoute.StreamFormat.route) },
+                        onOpenUsenet = { navController.navigate(MoviesRoute.Usenet.route) },
                         onOpenProfiles    = { navController.navigate(MoviesRoute.Profiles.route) },
                         onOpenHomeCustomize = { navController.navigate(MoviesRoute.HomeCustomize.route) },
                         onOpenDebrid = { navController.navigate(MoviesRoute.Debrid.route) },
@@ -418,6 +422,13 @@ fun MoviesNavigation(
                         onCustomizeHome = { navController.navigate(MoviesRoute.HomeCustomize.route) },
                     )
                 }
+            }
+
+            composable(MoviesRoute.Usenet.route) {
+                tvScale(isTV) { com.joabtv.app.ui.settings.UsenetScreen(onBack = { navController.popBackStack() }) }
+            }
+            composable(MoviesRoute.StreamFormat.route) {
+                tvScale(isTV) { com.joabtv.app.ui.settings.StreamFormatScreen(onBack = { navController.popBackStack() }) }
             }
 
             composable(MoviesRoute.Plugins.route) {

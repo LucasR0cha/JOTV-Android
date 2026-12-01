@@ -68,7 +68,6 @@ import com.joabtv.app.domain.model.EpisodeItem
 import com.joabtv.app.domain.model.MediaType
 import com.joabtv.app.domain.model.MovieItem
 import com.joabtv.app.ui.common.GlassCircleButton
-import com.joabtv.app.ui.common.JoabPrimaryButton
 import com.joabtv.app.ui.common.pressScale
 import com.joabtv.app.ui.common.topInsetsPadding
 import com.joabtv.app.ui.theme.*
@@ -117,6 +116,17 @@ fun MovieDetailScreen(
 
     val primary = rememberDetailPrimary(item, state, viewModel, onPlayEpisode, onPlayDirect)
     val playerSources = primary.playerSources
+    // Fontes só no player (Configurações, Reprodução). Lido ao abrir a página.
+    val sourcesInPlayer = remember { viewModel.sourcesInPlayer }
+    val showSources = showDetailSources(sourcesInPlayer, primary.ready, playerSources.isNotEmpty(), primary.enabled)
+    // Sem a lista o Assistir é o único caminho, então ele aceita o toque enquanto as fontes chegam. O toque fica
+    // marcado (ícone girando, segundo toque travado) e o vídeo abre assim que houver o que tocar.
+    var playPending by remember(item.tmdbId) { mutableStateOf(false) }
+    LaunchedEffect(playPending, primary.ready) {
+        if (!playPending || !primary.ready) return@LaunchedEffect
+        playPending = false
+        if (primary.enabled) primary.play()
+    }
     // Clique numa fonte: toca no ExoPlayer.
     fun playStremio(s: com.joabtv.app.data.remote.StremioStream) {
         viewModel.recordPlayback(); onPlayDirect(s.url, 0, "", playerSources.sortedByDescending { it.stream == s }, 0, 0, 0, true)
@@ -477,11 +487,16 @@ fun MovieDetailScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        JoabPrimaryButton(
+                        // Com a opção desligada fica igual ao JoabPrimaryButton de antes (waiting e playPending sempre falsos).
+                        val waiting = sourcesInPlayer && !primary.ready
+                        com.joabtv.app.ui.common.JoabButton(
                             text = primary.label,
-                            onClick = primary.play,
-                            icon = if (primary.enabled) Icons.Default.PlayArrow else null,
-                            enabled = primary.enabled,
+                            onClick = if (waiting) ({ playPending = true }) else primary.play,
+                            icon = if (primary.enabled || waiting) Icons.Default.PlayArrow else null,
+                            tone = com.joabtv.app.ui.common.ButtonTone.PRIMARY,
+                            enabled = primary.enabled || waiting,
+                            busy = playPending,
+                            busyLabel = "Abrindo o vídeo…",
                             modifier = Modifier.fillMaxWidth(if (fontScale > 1.3f || configuration.screenWidthDp < 420) 1f else .62f).focusRequester(primaryFocus)
                                 .onFocusChanged { if (it.isFocused) primaryGotFocus = true },
                         )
@@ -596,8 +611,9 @@ fun MovieDetailScreen(
                     }
                 }
 
-                // Fontes do FILME (séries têm fontes por episódio na aba Episódios)
-                if (!isSeries) {
+                // Fontes do FILME (séries têm fontes por episódio na aba Episódios). Com Fontes só no player a lista
+                // e os filtros dela somem (ver showDetailSources).
+                if (showSources) {
                 // Fontes disponíveis — section header
                 item {
                     val sourceCount = state.stremioStreams.size
@@ -658,10 +674,10 @@ fun MovieDetailScreen(
                         }
                     }
                 }
+                }
 
                 // Spacer before bottom
                 item { Spacer(Modifier.height(28.dp)) }
-                }
             }
 
             // ── Episódios tab (series only) ─────────────────────────────────
@@ -701,17 +717,20 @@ fun MovieDetailScreen(
                     }
                 }
                 items(episodes, key = { it.episodeNumber }) { ep ->
+                    // Fontes só no player. O episódio abre o player sem link, igual ao Próximo episódio, e o player busca e
+                    // escolhe a fonte. Vai pelo onPlayDirect porque o onPlayEpisode marcaria o episódio como visto já no toque.
+                    val openEpisode = if (sourcesInPlayer) ({
+                        onPlayDirect("", 0, "T${ep.seasonNumber}:E${ep.episodeNumber}", emptyList(), ep.seasonNumber, ep.episodeNumber, episodes.size, false)
+                    }) else ({ viewModel.selectEpisode(ep.seasonNumber, ep.episodeNumber) })
                     EpisodeRowCard(
                         episode = ep,
                         // (D) visto (≥90%) vs vendo (em andamento)
                         watched = state.watchedEpisodes.contains("${ep.seasonNumber}:${ep.episodeNumber}"),
                         watching = state.watchingEpisode == "${ep.seasonNumber}:${ep.episodeNumber}",
                         modifier = Modifier.padding(horizontal = pad, vertical = 5.dp),
-                        onPlay = {
-                            viewModel.selectEpisode(ep.seasonNumber, ep.episodeNumber)
-                        },
-                        // (A) tocar o card abre o painel de fontes/servidores do episódio
-                        onSelect = { viewModel.selectEpisode(ep.seasonNumber, ep.episodeNumber) },
+                        onPlay = openEpisode,
+                        // (A) tocar o card abre o painel de fontes/servidores do episódio, ou toca direto com Fontes só no player
+                        onSelect = openEpisode,
                         onOptions = { episodeOptions = ep },
                     )
                 }
@@ -1071,6 +1090,7 @@ internal fun SourceList(
         .onFocusChanged { if (it.hasFocus) touchList() }
     // Cada addon junto, na ordem da configuração (a lista já chega assim), como no Nuvio.
     val rawGroups = remember(streams) { groupReleases(streams) }
+    val streamFormat = rememberStreamFormat()
     val ranks = remember(rawGroups) { addonRanks(rawGroups) }
     val groups = remember(rawGroups, ranks) { byAddon(rawGroups, ranks) }
     val byUrl = remember(facts) { facts.associateBy { it.url } }
@@ -1173,15 +1193,12 @@ internal fun SourceList(
                                 if (source.qualityRank == 0 && height > 0) i.copy(quality = com.joabtv.app.data.remote.heightLabel(height)) else i
                             }
                             val note = when { f.wrongTitle -> "Parece ser outro filme com nome parecido"; f.dead -> "Não respondeu no teste agora"; else -> null }
-                            val (tag, color) = when {
-                                f.wrongTitle -> "OUTRO" to LiveRed
-                                f.debrid >= 2 -> debridTag.ifBlank { "DEBRID" } to Ok
-                                f.p2p -> "P2P" to TextSecondary
-                                else -> "" to TextTertiary
-                            }
+                            val (tag, color) = if (f.wrongTitle) "OUTRO" to LiveRed else "" to TextTertiary
+                            val transport = remember(source, debridTag, f.debrid) { transportOf(source, debridTag, f.debrid >= 2) }
+                            val formatted = remember(source, streamFormat, debridTag) { sourceFormatted(source, mediaTitle, streamFormat, debridTag) }
                             Box(Modifier.weight(1f)) {
                                 SourceCard(info, tag, color, onClick = { onPlay(source) }, onDownload = onDownload(source), note = note,
-                                    suggested = shownRelease.id == featured)
+                                    suggested = shownRelease.id == featured, formatted = formatted, transport = transport)
                             }
                         }
                     }

@@ -63,7 +63,9 @@ class DiscoverViewModel @Inject constructor(
         /** Nota mínima (null = qualquer). */
         val minRating: Float? = null,
         /** Ano de lançamento (null = qualquer). */
-        val year: Int? = null,
+        /** Intervalo de anos. Os dois iguais é um ano só. Um só preenchido vale "de" ou "até". */
+        val yearFrom: Int? = null,
+        val yearTo: Int? = null,
         val items: List<MovieItem> = emptyList(),
         val page: Int = 1,
         val totalPages: Int = 1,
@@ -104,7 +106,7 @@ class DiscoverViewModel @Inject constructor(
         val activeFilterCount: Int
             get() = if (catalog != null) extraValues.size
             else selectedGenres.size + (if (cert.isNotBlank()) 1 else 0) +
-                (if (minRating != null) 1 else 0) + (if (year != null) 1 else 0)
+                (if (minRating != null) 1 else 0) + (if (yearFrom != null || yearTo != null) 1 else 0)
     }
 
     private val _uiState = MutableStateFlow(UiState())
@@ -187,13 +189,24 @@ class DiscoverViewModel @Inject constructor(
         reload()
     }
 
-    fun setYear(year: Int?) {
-        _uiState.update { it.copy(year = if (it.year == year) null else year) }
+    /**
+     * Toque num ano da fileira. O primeiro escolhe o ano, o segundo em outro ano fecha o intervalo e um terceiro começa
+     * outro. Tocar no ano sozinho já escolhido limpa.
+     */
+    fun pickYear(year: Int) {
+        _uiState.update { s -> yearAfterPick(s.yearFrom, s.yearTo, year).let { (a, b) -> s.copy(yearFrom = a, yearTo = b) } }
+        reload()
+    }
+
+    /** Intervalo pronto (década ou os campos da TV). Fim antes do começo troca os dois. Null nos dois limpa. */
+    fun setYearRange(from: Int?, to: Int?) {
+        val (a, b) = if (from != null && to != null) minOf(from, to) to maxOf(from, to) else from to to
+        _uiState.update { it.copy(yearFrom = a, yearTo = b) }
         reload()
     }
 
     fun clearFilters() {
-        _uiState.update { it.copy(selectedGenres = emptySet(), cert = "", minRating = null, year = null, extraValues = emptyMap()) }
+        _uiState.update { it.copy(selectedGenres = emptySet(), cert = "", minRating = null, yearFrom = null, yearTo = null, extraValues = emptyMap()) }
         reload()
     }
 
@@ -354,7 +367,8 @@ class DiscoverViewModel @Inject constructor(
                     sort = s.sort,
                     page = page,
                     voteGte = s.minRating,
-                    year = s.year,
+                    releaseGte = s.yearFrom?.let { "$it-01-01" },
+                    releaseLte = s.yearTo?.let { "$it-12-31" },
                     certCountry = if (s.cert.isNotBlank()) "BR" else null,
                     certification = s.cert.takeIf { it.isNotBlank() },
                     apiKey = apiKey,
@@ -371,7 +385,8 @@ class DiscoverViewModel @Inject constructor(
                     sort = if (s.sort == SORT_TITLE) "name.asc" else s.sort,
                     page = page,
                     voteGte = s.minRating,
-                    year = s.year,
+                    airGte = s.yearFrom?.let { "$it-01-01" },
+                    airLte = s.yearTo?.let { "$it-12-31" },
                     apiKey = apiKey,
                 )
                 Page(
@@ -397,6 +412,24 @@ class DiscoverViewModel @Inject constructor(
 
 /** Chave estável do catálogo de um addon (base, tipo e id). */
 fun AddonCatalogOption.catalogKey(): String = "$base|$type|$id"
+
+/**
+ * Intervalo depois de um toque no ano [year]. Sem nada, escolhe o ano. Com um ano só escolhido, outro ano fecha o
+ * intervalo e o mesmo ano limpa. Com intervalo aberto, o toque começa de novo naquele ano.
+ */
+internal fun yearAfterPick(from: Int?, to: Int?, year: Int): Pair<Int?, Int?> = when {
+    from == year && to == year -> null to null
+    from != null && from == to -> minOf(from, year) to maxOf(from, year)
+    else -> year to year
+}
+
+/** "2020", "2020 a 2025", "De 2020" ou "Até 2025". Vazio sem filtro. */
+internal fun yearLabel(from: Int?, to: Int?): String = when {
+    from != null && to != null -> if (from == to) "$from" else "$from a $to"
+    from != null -> "De $from"
+    to != null -> "Até $to"
+    else -> ""
+}
 
 /** Título do filtro do catálogo, a partir do nome do extra que o manifest declara. */
 fun addonFilterTitle(name: String): String = when (name.lowercase()) {

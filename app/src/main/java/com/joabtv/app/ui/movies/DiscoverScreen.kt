@@ -189,7 +189,9 @@ private fun ActiveFiltersBar(state: DiscoverViewModel.UiState, vm: DiscoverViewM
         }
         if (catalog == null && state.cert.isNotBlank()) FilterChipPill(state.cert, true, onClick = { vm.setCert(state.cert) })
         if (catalog == null) state.minRating?.let { r -> FilterChipPill("${r.toInt()}+", true, onClick = { vm.setMinRating(r) }) }
-        if (catalog == null) state.year?.let { y -> FilterChipPill(y.toString(), true, onClick = { vm.setYear(y) }) }
+        if (catalog == null) yearLabel(state.yearFrom, state.yearTo).takeIf { it.isNotBlank() }?.let { y ->
+            FilterChipPill(y, true, onClick = { vm.setYearRange(null, null) })
+        }
         if (catalog != null) {
             FilterChipPill(catalog.name, true, onClick = { vm.selectCatalog("") })
             state.extraValues.forEach { (name, value) -> FilterChipPill(value, true, onClick = { vm.setExtra(name, "") }) }
@@ -390,11 +392,24 @@ private fun ColumnScope.TmdbFilterGroups(state: DiscoverViewModel.UiState, vm: D
     FilterDivider()
     // Ano é naturalmente longo e ordenado, então aqui rolar horizontal faz mais sentido
     // que quebrar em cinco linhas de número.
-    FilterGroup("Ano", wrap = false, count = if (state.year != null) 1 else 0) {
-        (2026 downTo 1990).forEach { y ->
-            FilterChipPill(y.toString(), state.year == y, onClick = { vm.setYear(y) })
+    // Um toque escolhe o ano, o segundo em outro ano fecha o intervalo ("2020 a 2025"). Décadas prontas na frente.
+    val yearOn = state.yearFrom != null || state.yearTo != null
+    FilterGroup(if (yearOn) "Ano · ${yearLabel(state.yearFrom, state.yearTo)}" else "Ano", wrap = false, count = if (yearOn) 1 else 0) {
+        val now = java.time.Year.now().value
+        listOf(2020, 2010, 2000, 1990, 1980).forEach { d ->
+            val to = minOf(d + 9, now)
+            FilterChipPill(if (d == 1990 || d == 1980) "Anos ${d % 100}" else "Anos $d", state.yearFrom == d && state.yearTo == to,
+                onClick = { if (state.yearFrom == d && state.yearTo == to) vm.setYearRange(null, null) else vm.setYearRange(d, to) })
+        }
+        (now + 1 downTo 1950).forEach { y ->
+            val inRange = state.yearFrom != null && state.yearTo != null && y in state.yearFrom..state.yearTo
+            FilterChipPill(y.toString(), inRange, onClick = { vm.pickYear(y) })
         }
     }
+    if (state.yearFrom != null && state.yearFrom == state.yearTo) Text(
+        "Toque em outro ano para escolher um intervalo", color = TextTertiary, fontSize = 12.sp,
+        modifier = Modifier.padding(start = 4.dp, top = 2.dp),
+    )
 }
 
 /** Linha larga que abre a lista de catálogos. Mostra o catálogo em uso e o addon dele. */

@@ -9,8 +9,17 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.HourglassTop
+import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Newspaper
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.RecordVoiceOver
+import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -190,6 +199,10 @@ fun SourceCard(
     suggested: Boolean = false,
     focusedByDpad: Boolean = false,
     manualFocus: Boolean = false,
+    /** Nome e descrição já formatados (formatador do perfil ou texto do AIOStreams). Null usa a leitura do app. */
+    formatted: Pair<String, String>? = null,
+    /** Por onde a fonte toca (Debrid, HTTP, P2P, Usenet, NNTP). */
+    transport: SourceTransport? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     var focused by remember { mutableStateOf(false) }
@@ -202,47 +215,173 @@ fun SourceCard(
             .onFocusChanged { focused = it.isFocused }
             .then(if (manualFocus) Modifier.focusProperties { canFocus = false } else Modifier)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp),
     ) {
         if (selected || suggested) Text(if (selected) "Tocando agora" else "Melhor opção", color = Accent,
             fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val font = androidx.compose.ui.platform.LocalDensity.current.fontScale
-            if (maxWidth < (280f * font.coerceAtLeast(1f)).dp) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SourceIdentity(info, Modifier.fillMaxWidth())
-                SourceStats(info)
-            } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
-                SourceIdentity(info, Modifier.weight(1f))
-                SourceStats(info)
-            }
+
+        // Linha 1. Por onde toca, de qual addon e o tamanho.
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (transport != null) TransportChip(transport, info.seeds)
+            Text(
+                if (formatted != null) "" else info.addon,
+                color = TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (info.size.isNotBlank()) Text(info.size, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    if (info.quality.isNotBlank()) com.joabtv.app.ui.common.Badge(info.quality,
-                        if (info.quality in listOf("4K", "2K")) Gold else Accent)
-                    info.tags.take(10).forEach { SourcePill(it) }
-                    if (info.language.isNotBlank()) SourcePill(info.language)
-                    if (tag.isNotBlank()) com.joabtv.app.ui.common.Badge(tag, tagColor)
-                }
-                if (info.providers.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    info.providers.distinct().take(3).forEach { SourcePill(it) }
-                    if (info.providers.distinct().size > 3) SourcePill("+${info.providers.distinct().size - 3}")
-                }
-            }
-            if (onDownload != null) Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onDownload), contentAlignment = Alignment.Center) {
+        if (formatted != null) {
+            // Texto do addon ou do modelo do perfil, linha por linha (emoji, versalete e as linhas de caixa).
+            Text(formatted.first.ifBlank { info.addon }, color = TextPrimary, fontSize = 15.sp, lineHeight = 20.sp,
+                fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (formatted.second.isNotBlank()) Text(formatted.second.trimEnd(), color = TextSecondary, fontSize = 12.sp,
+                lineHeight = 17.sp, maxLines = 10, overflow = TextOverflow.Ellipsis)
+        } else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // Linha 2. Resolução, imagem, som e idioma em selos compactos.
+            if (info.quality.isNotBlank()) QualityChip(info.quality)
+            // Origem e codec ("WEB-DL · HEVC") como selo discreto, logo depois da resolução.
+            if (info.server.isNotBlank() && info.server != info.addon) SourcePill(info.server)
+            // Usenet já aparece no selo de transporte.
+            info.tags.filter { transport == null || it != "Usenet" }.take(8).forEach { SourcePill(it) }
+            if (info.language.isNotBlank()) LanguageChip(info.language)
+            if (tag.isNotBlank()) com.joabtv.app.ui.common.Badge(tag, tagColor)
+        }
+
+        // Linha 3. Arquivo e os botões.
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                if (formatted == null) info.fileName else "", color = TextTertiary, fontSize = 11.sp, lineHeight = 15.sp,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (onDownload != null) Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onDownload), contentAlignment = Alignment.Center) {
                 Icon(Icons.Default.Download, "Baixar", tint = TextPrimary, modifier = Modifier.size(20.dp))
             }
-            Box(Modifier.size(48.dp).clip(CircleShape).background(if (focus) Color.White else Color.White.copy(alpha = .1f)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(44.dp).clip(CircleShape).background(if (focus) Color.White else Color.White.copy(alpha = .1f)), contentAlignment = Alignment.Center) {
                 Icon(Icons.Default.PlayArrow, null, tint = if (focus) TextOnLight else TextPrimary, modifier = Modifier.size(24.dp))
             }
         }
         if (note != null) Text(note, color = Gold, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (info.fileName.isNotBlank()) Text(info.fileName, color = TextTertiary, fontSize = 11.sp,
-            maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
+}
+
+/** Por onde a fonte toca. A cor sai do [tone] na hora de desenhar, porque o acento muda com o tema do perfil. */
+data class SourceTransport(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val tone: Tone) {
+    enum class Tone { READY, WAITING, NEUTRAL, ACCENT, P2P }
+}
+
+/**
+ * Transporte da fonte. Torrent com conta de debrid conectada toca pelo debrid. [debridShort] é a sigla do serviço
+ * conectado ("RD"), vazia sem conta. [knownCached] diz que o debrid já confirmou o arquivo pronto.
+ */
+internal fun transportOf(s: com.joabtv.app.data.remote.StremioStream, debridShort: String, knownCached: Boolean = false): SourceTransport {
+    // Sigla no selo (TB, RD, PM). O nome inteiro esmagava o do addon na mesma linha.
+    fun nameOf(short: String) = short.uppercase(java.util.Locale.ROOT)
+    // Torrent toca pelo debrid conectado, e NZB de addon só pelo TorBox.
+    val viaAccount = s.kind == "p2p" || (s.kind == "usenet" && debridShort.equals("TB", true))
+    val svc = s.service.ifBlank { if (viaAccount) debridShort else "" }.takeIf { it.isNotBlank() }?.let(::nameOf)
+    val I = androidx.compose.material.icons.Icons.Default
+    return when {
+        s.kind == "nntp" -> SourceTransport("NNTP", I.Dns, SourceTransport.Tone.ACCENT)
+        s.kind == "usenet" -> SourceTransport(listOfNotNull("Usenet", svc).joinToString(" · "), I.Newspaper, SourceTransport.Tone.ACCENT)
+        s.kind == "debrid" || (s.kind == "p2p" && debridShort.isNotBlank()) -> {
+            val ready = s.cached == true || knownCached
+            val waiting = !ready && s.cached == false
+            val base = listOfNotNull("Debrid", svc).joinToString(" · ")
+            when {
+                ready -> SourceTransport("$base · pronto", I.Bolt, SourceTransport.Tone.READY)
+                waiting -> SourceTransport("$base · baixa antes", I.HourglassTop, SourceTransport.Tone.WAITING)
+                else -> SourceTransport(base, I.Bolt, SourceTransport.Tone.NEUTRAL)
+            }
+        }
+        s.kind == "p2p" -> SourceTransport("P2P", I.Hub, SourceTransport.Tone.P2P)
+        else -> SourceTransport("HTTP", I.Link, SourceTransport.Tone.NEUTRAL)
+    }
+}
+
+@Composable
+private fun TransportChip(t: SourceTransport, seeds: Int) {
+    val tint = when (t.tone) {
+        SourceTransport.Tone.READY -> Ok
+        SourceTransport.Tone.WAITING -> Gold
+        SourceTransport.Tone.ACCENT -> Accent
+        SourceTransport.Tone.P2P -> Color(0xFFC3B1F5)
+        SourceTransport.Tone.NEUTRAL -> TextPrimary
+    }
+    val label = if (t.tone == SourceTransport.Tone.P2P && seeds > 0) "${t.label} · $seeds seeds" else t.label
+    Row(
+        Modifier.clip(RoundedCornerShape(8.dp)).background(tint.copy(alpha = .14f)).padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Icon(t.icon, null, tint = tint, modifier = Modifier.size(14.dp))
+        Text(label, color = tint, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+}
+
+/** Resolução. 4K e 2K em dourado cheio, 1080p contornado, o resto discreto. */
+@Composable
+private fun QualityChip(q: String) {
+    val shape = RoundedCornerShape(5.dp)
+    val premium = q == "4K" || q == "2K"
+    Text(
+        q, color = if (premium) TextOnLight else if (q == "1080p") TextPrimary else TextSecondary,
+        fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1,
+        modifier = Modifier.clip(shape)
+            .then(if (premium) Modifier.background(Gold) else if (q == "1080p") Modifier.border(1.dp, TextPrimary.copy(alpha = .7f), shape) else Modifier.background(Color(0x14FFFFFF)))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    )
+}
+
+/** Idioma com ícone, para não depender só da cor. */
+@Composable
+private fun LanguageChip(lang: String) {
+    val I = androidx.compose.material.icons.Icons.Default
+    val icon = when (lang) { "Dublado" -> I.RecordVoiceOver; "Legendado" -> I.Subtitles; else -> I.Translate }
+    Row(
+        Modifier.clip(RoundedCornerShape(5.dp)).background(AccentSoft).padding(horizontal = 6.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(icon, null, tint = Accent, modifier = Modifier.size(12.dp))
+        Text(lang, color = Accent, fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+}
+
+/**
+ * Nome e descrição do cartão quando o perfil escolheu o texto do addon ou um modelo próprio. Ponto único do
+ * formatador. Null deixa o cartão com o visual do JOTV.
+ */
+internal fun sourceFormatted(
+    s: com.joabtv.app.data.remote.StremioStream,
+    mediaTitle: String,
+    format: com.joabtv.app.data.format.StreamFormat?,
+    debridShort: String = "",
+): Pair<String, String>? {
+    // Visual do JOTV (padrão) devolve null. Texto do addon e modelo próprio só quando a pessoa escolhe.
+    return format?.let { runCatching { it.format(s) { com.joabtv.app.data.format.StreamFormatValues.of(s, title = mediaTitle, debrid = debridShort) } }.getOrNull() }
+}
+
+@dagger.hilt.EntryPoint
+@dagger.hilt.InstallIn(dagger.hilt.components.SingletonComponent::class)
+internal interface StreamFormatEntry {
+    fun streamFormatPrefs(): com.joabtv.app.data.format.StreamFormatPrefs
+    fun debridForCards(): com.joabtv.app.data.debrid.DebridService
+}
+
+/** Sigla do debrid conectado no perfil ("RD", "TB"), vazia sem conta. Torrent com conta toca pelo debrid. */
+@Composable
+internal fun rememberDebridShort(): String {
+    val ctx = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    return remember { dagger.hilt.android.EntryPointAccessors.fromApplication(ctx, StreamFormatEntry::class.java).debridForCards().active()?.provider?.short.orEmpty() }
+}
+
+/** Modelo do formatador do perfil em uso. Muda na hora quando a pessoa salva outro. */
+@Composable
+internal fun rememberStreamFormat(): com.joabtv.app.data.format.StreamFormat {
+    val ctx = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val prefs = remember { dagger.hilt.android.EntryPointAccessors.fromApplication(ctx, StreamFormatEntry::class.java).streamFormatPrefs() }
+    return prefs.format.collectAsState().value
 }
 
 @Composable

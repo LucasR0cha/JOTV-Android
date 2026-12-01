@@ -235,9 +235,60 @@ internal fun rememberP2pStatus(url: String?, loading: Boolean): String? {
     return text
 }
 
-private fun speedLabel(bps: Int): String =
+internal fun speedLabel(bps: Int): String =
     if (bps >= 1_000_000) String.format(java.util.Locale("pt", "BR"), "%.1f MB/s", bps / 1_000_000.0)
     else "${bps / 1_000} KB/s"
+
+/**
+ * Bytes que o player recebe pela rede, para a velocidade da conexão no estilo VidHub. Um contador só,
+ * porque toca uma fonte por vez. Cabe ligar em qualquer DataSource (HTTP, NNTP).
+ */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+internal object MediaSpeed {
+    private val bytes = java.util.concurrent.atomic.AtomicLong()
+    fun add(n: Int) { if (n > 0) bytes.addAndGet(n.toLong()) }
+    fun total(): Long = bytes.get()
+    val listener = object : androidx.media3.datasource.TransferListener {
+        override fun onTransferInitializing(s: androidx.media3.datasource.DataSource, d: androidx.media3.datasource.DataSpec, n: Boolean) {}
+        override fun onTransferStart(s: androidx.media3.datasource.DataSource, d: androidx.media3.datasource.DataSpec, n: Boolean) {}
+        override fun onBytesTransferred(s: androidx.media3.datasource.DataSource, d: androidx.media3.datasource.DataSpec, n: Boolean, count: Int) { if (n) add(count) }
+        override fun onTransferEnd(s: androidx.media3.datasource.DataSource, d: androidx.media3.datasource.DataSpec, n: Boolean) {}
+    }
+}
+
+/** Velocidade da conexão em bytes por segundo, medida a cada segundo enquanto [active]. Null parado. */
+@Composable
+internal fun rememberLinkSpeed(active: Boolean): Int? {
+    var bps by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(active) {
+        if (!active) { bps = null; return@LaunchedEffect }
+        var last = MediaSpeed.total()
+        var smooth = -1.0
+        while (true) {
+            delay(1_000)
+            val now = MediaSpeed.total()
+            val raw = (now - last).toDouble()
+            last = now
+            // Média curta, senão o número pula a cada segundo com o buffer cheio e vazio.
+            smooth = if (smooth < 0) raw else smooth * 0.6 + raw * 0.4
+            bps = smooth.toInt()
+        }
+    }
+    return bps
+}
+
+/** Tipo da fonte em palavras ("Debrid · TorBox", "Usenet", "NNTP", "P2P", "Link direto"). */
+internal fun sourceKindLabel(stream: com.joabtv.app.data.remote.StremioStream?, playVia: String, debridName: String?): String {
+    val service = stream?.service?.let { com.joabtv.app.data.debrid.DebridProvider.entries.firstOrNull { s -> s.short.equals(it, true) }?.label ?: it }
+        ?.takeIf { it.isNotBlank() } ?: debridName
+    return when {
+        stream?.kind == "nntp" -> "NNTP"
+        stream?.kind == "usenet" -> listOfNotNull("Usenet", service).joinToString(" · ")
+        playVia == "p2p" -> "P2P"
+        playVia == "debrid" || stream?.kind == "debrid" -> listOfNotNull("Debrid", service).joinToString(" · ")
+        else -> "Link direto"
+    }
+}
 
 /** Som de outra fonte carregando. A imagem espera parada. */
 @Composable

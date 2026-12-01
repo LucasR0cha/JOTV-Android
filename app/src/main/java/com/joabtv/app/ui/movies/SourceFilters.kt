@@ -2,6 +2,7 @@ package com.joabtv.app.ui.movies
 
 import com.joabtv.app.data.remote.SourceFacts
 import com.joabtv.app.data.remote.StremioStream
+import com.joabtv.app.data.remote.filterAddon
 import com.joabtv.app.data.remote.hasDolbyVision
 import com.joabtv.app.data.remote.hasHdr
 
@@ -29,7 +30,7 @@ internal fun filterReleases(
 ): List<ReleaseGroup> {
     val test = SOURCE_FILTERS.firstOrNull { it.first == filter }?.third ?: { true }
     return groups.mapNotNull { g ->
-        val matching = g.members.filter { (addon == "all" || it.addon == addon) && test(fact(it)) }
+        val matching = g.members.filter { (addon == "all" || it.filterAddon == addon) && test(fact(it)) }
         matching.takeIf { it.isNotEmpty() }?.let { ReleaseGroup(it.sortedBy { s -> fact(s).dead || fact(s).wrongTitle }) }
     }
 }
@@ -41,13 +42,13 @@ internal fun sourceChips(
     groups: List<ReleaseGroup>, fact: (StremioStream) -> SourceFacts, filter: String, addon: String,
 ): List<SourceChip> = buildList {
     if (groups.isNotEmpty()) SOURCE_FILTERS.forEach { (key, name, test) ->
-        val n = groups.count { g -> g.members.any { (addon == "all" || it.addon == addon) && test(fact(it)) } }
+        val n = groups.count { g -> g.members.any { (addon == "all" || it.filterAddon == addon) && test(fact(it)) } }
         if (key == "all" || n > 0 || key == filter) add(SourceChip("f:$key", "$name $n", filter == key))
     }
-    val addons = groups.flatMap { g -> g.members.mapNotNull { it.addon.takeIf { a -> a.isNotBlank() } } }.distinct()
+    val addons = groups.flatMap { g -> g.members.mapNotNull { it.filterAddon.takeIf { a -> a.isNotBlank() } } }.distinct()
     if (addons.size > 1) add(SourceChip("a:all", "Todos os addons", addon == "all"))
     if (addons.size > 1) addons.forEach { adn ->
-        val n = groups.count { g -> g.members.any { it.addon == adn } }
+        val n = groups.count { g -> g.members.any { it.filterAddon == adn } }
         if (n > 0) add(SourceChip("a:$adn", "$adn $n", addon == adn))
     }
 }

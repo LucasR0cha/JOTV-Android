@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.TextFormat
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Translate
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Sync
@@ -77,9 +79,11 @@ import com.joabtv.app.ui.theme.*
 fun SettingsScreen(
     onOpenAddons: () -> Unit = {},
     onOpenPlugins: () -> Unit = onOpenAddons,
+    onOpenStreamFormat: () -> Unit = {},
     onOpenProfiles: () -> Unit = {},
     onOpenHomeCustomize: () -> Unit = {},
     onOpenDebrid: () -> Unit = {},
+    onOpenUsenet: () -> Unit = {},
     onOpenAccounts: () -> Unit = {},
     onOpenLive: () -> Unit = {},
     onOpenCollections: () -> Unit = {},
@@ -273,6 +277,18 @@ fun SettingsScreen(
                     Spacer(Modifier.height(14.dp))
                     PrefRow("Qualidade máxima", listOf(0 to "Sem limite", 2160 to "4K", 1080 to "1080p", 720 to "720p"), maxQ, viewModel::setMaxQuality)
                 }
+                // Só no celular por enquanto. O detalhe da TV ainda mostra a lista, então a linha não aparece lá.
+                if (!isTv) {
+                    val sourcesInPlayer by viewModel.sourcesInPlayer.collectAsStateWithLifecycle()
+                    com.joabtv.app.ui.common.SettingsRow(
+                        icon = Icons.Default.PlayCircle,
+                        title = "Fontes só no player",
+                        sub = if (sourcesInPlayer) "A página do filme ou série mostra elenco e relacionados sem a lista de fontes. O Assistir escolhe a fonte sozinho e a troca fica no player"
+                            else "Desligada. A página do filme ou série mostra a lista de fontes para escolher",
+                        trailing = { Switch(checked = sourcesInPlayer, onCheckedChange = { viewModel.setSourcesInPlayer(it) }, modifier = Modifier.focusProperties { canFocus = false }) },
+                        onClick = { viewModel.setSourcesInPlayer(!sourcesInPlayer) },
+                    )
+                }
                 com.joabtv.app.ui.common.SettingsRow(
                     icon = Icons.Default.Movie,
                     title = "Trailer no destaque",
@@ -280,6 +296,12 @@ fun SettingsScreen(
                     // A linha liga e desliga. O Switch fica fora do caminho do controle.
                     trailing = { Switch(checked = heroTrailer, onCheckedChange = { viewModel.setHeroTrailer(it) }, modifier = Modifier.focusProperties { canFocus = false }) },
                     onClick = { viewModel.setHeroTrailer(!heroTrailer) },
+                )
+                com.joabtv.app.ui.common.SettingsRow(
+                    icon = Icons.Default.TextFormat,
+                    title = "Formatador das fontes",
+                    sub = "Nome e descrição de cada fonte, com modelo editável",
+                    onClick = onOpenStreamFormat,
                 )
                 // Legenda do perfil. Ligada ao abrir e o idioma em que ela liga sozinha no player.
                 val subOn by viewModel.subOn.collectAsStateWithLifecycle()
@@ -399,6 +421,13 @@ fun SettingsScreen(
                     title = "Debrid",
                     sub = "Real-Debrid, TorBox ou Premiumize. Torrent toca na hora por link direto.",
                     onClick = onOpenDebrid,
+                )
+                com.joabtv.app.ui.common.SettingsRow(
+                    icon = Icons.Default.Bolt,
+                    iconTint = Accent,
+                    title = "Usenet (NNTP)",
+                    sub = "Seu provedor Usenet e indexador Newznab. Toca direto, sem debrid.",
+                    onClick = onOpenUsenet,
                 )
                 }
 

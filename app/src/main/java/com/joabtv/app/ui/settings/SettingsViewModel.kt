@@ -182,6 +182,10 @@ class SettingsViewModel @Inject constructor(
     val autoSwitch: StateFlow<Boolean> = _autoSwitch.asStateFlow()
     fun setAutoSwitch(v: Boolean) { platformPrefs.autoSwitchSources = v; _autoSwitch.value = v }
 
+    private val _sourcesInPlayer = MutableStateFlow(platformPrefs.sourcesInPlayer)
+    val sourcesInPlayer: StateFlow<Boolean> = _sourcesInPlayer.asStateFlow()
+    fun setSourcesInPlayer(v: Boolean) { platformPrefs.sourcesInPlayer = v; _sourcesInPlayer.value = v }
+
     private val _sourceTimeout = MutableStateFlow(platformPrefs.sourceTimeoutSec)
     val sourceTimeout: StateFlow<Int> = _sourceTimeout.asStateFlow()
     fun setSourceTimeout(v: Int) { platformPrefs.sourceTimeoutSec = v; _sourceTimeout.value = v }
@@ -270,15 +274,22 @@ class SettingsViewModel @Inject constructor(
 
     suspend fun exportBackupJson(includeSecrets: Boolean): String = backupRepo.exportJson(includeSecrets)
 
+    /**
+     * Plano B para aparelho sem seletor de arquivos (TV box, por exemplo). Downloads é pasta que outros apps leem, então o
+     * arquivo sai sempre sem chaves e sessões. Quem quer levar as chaves usa o Wi-Fi direto.
+     */
     fun exportToDownloads(includeSecrets: Boolean) {
         if (_backupBusy.value != null) return
         viewModelScope.launch {
             _backupBusy.value = "Exportando…"
             try {
-                val json = backupRepo.exportJson(includeSecrets)
+                val json = backupRepo.exportJson(includeSecrets = false)
                 val res = backupRepo.saveToDownloads(backupRepo.suggestedFilename(), json)
                 _backupMessage.value = res.fold(
-                    onSuccess = { "Backup salvo em $it" },
+                    onSuccess = {
+                        if (includeSecrets) "Backup salvo em $it sem as chaves e sessões. Para levar as chaves, use o Wi-Fi direto"
+                        else "Backup salvo em $it"
+                    },
                     onFailure = { it.message ?: "Não foi possível salvar o backup." },
                 )
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
@@ -367,6 +378,7 @@ class SettingsViewModel @Inject constructor(
         _subSize.value = platformPrefs.subSize
         _subBg.value = platformPrefs.subBg
         _autoSwitch.value = platformPrefs.autoSwitchSources
+        _sourcesInPlayer.value = platformPrefs.sourcesInPlayer
         _sourceTimeout.value = platformPrefs.sourceTimeoutSec
         _autoUpgrade.value = platformPrefs.autoUpgradeQuality
         _debridCachedOnly.value = platformPrefs.debridCachedOnly

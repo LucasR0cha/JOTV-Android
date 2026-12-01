@@ -50,7 +50,7 @@ object ProfileSets {
     val LIVE_KEYS = listOf("sources", "favorites", "recents", "show_in_bar", "addon_off", "player_filter")
 
     /** Chaves do joabtv_debrid. */
-    val DEBRID_KEYS = listOf("accounts", "enabled", "preferred", "hide_uncached")
+    val DEBRID_KEYS = listOf("accounts", "enabled", "preferred", "hide_uncached", "usenet")
 
     /** Estado do gerenciador de plugins no jotv_plugins (gravado como state.idDoPerfil). */
     const val PLUGIN_KEY = "state"
