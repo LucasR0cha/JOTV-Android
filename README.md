@@ -16,7 +16,7 @@ O catálogo vem do TMDB, em português. Os vídeos vêm dos addons e dos plugins
 [![Baixar para LG webOS](https://img.shields.io/badge/LG%20webOS-baixar%20o%20IPK-A50034?style=for-the-badge&logo=lg&logoColor=white)](../../releases/latest)
 [![Baixar para Samsung Tizen](https://img.shields.io/badge/Samsung%20Tizen-baixar%20o%20WGT-1428A0?style=for-the-badge&logo=samsung&logoColor=white)](../../releases/latest)
 [![Baixar para Windows](https://img.shields.io/badge/Windows-baixar%20o%20instalador-0078D4?style=for-the-badge&logo=windows&logoColor=white)](../../releases/latest)
-[![Baixar para Linux](https://img.shields.io/badge/Linux-x64%20e%20ARM64-FCC624?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.5)
+[![Baixar para Linux](https://img.shields.io/badge/Linux-x64%20e%20ARM64-FCC624?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.6)
 [![Baixar para Roku](https://img.shields.io/badge/Roku-baixar%20o%20ZIP-6C3C97?style=for-the-badge&logo=roku&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.8)
 
 [Novidades](#novidades) · [Na TV](#na-tv) · [No celular](#no-celular) · [No Windows](#no-windows) · [No Linux](#no-linux) · [No Roku](#no-roku) · [Tudo o que o app faz](#tudo-o-que-o-app-faz) · [Instalação](#instalação) · [Para desenvolvedores](#para-desenvolvedores)
@@ -42,9 +42,9 @@ O JOTV não hospeda nem distribui vídeo nenhum. Leia o [aviso legal](#aviso-leg
 ### JOTV 1.0.28
 
 A troca de fonte ficou mais rápida. O link direto vai para o player sem pedido extra, o link que conecta e não manda nada desiste em uns 30 segundos, e o painel do player marca as fontes testadas naquela abertura. As fontes do AIOStreams aparecem na ordem dele, com o nome do addon de dentro, e o cartão mostra se a fonte toca por Debrid, Usenet, NNTP, P2P ou link direto. Dá para usar o cartão do JOTV, o texto do addon ou o seu modelo no estilo do formatador do AIOStreams.
-Android, LG e Windows ganham Usenet direto no provedor (motor NNTP próprio, com indexador Newznab e user agent editável). O Descobrir filtra por intervalo de anos, o Guia de TV não trava mais o controle ao voltar e o Android celular ganha a opção Fontes só no player.
+Android, LG, Windows e Linux 0.2.6 ganham Usenet direto no provedor (motor NNTP próprio, com indexador Newznab e user agent editável). O Descobrir filtra por intervalo de anos, o Guia de TV não trava mais o controle ao voltar e o Android celular ganha a opção Fontes só no player.
 
-[Android, LG, Samsung e Windows](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.28) · [Linux x64 e ARM64](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.5) · [Roku](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.8)
+[Android, LG, Samsung e Windows](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.28) · [Linux x64 e ARM64](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.6) · [Roku](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.8)
 
 ### JOTV 1.0.27
 
@@ -106,7 +106,7 @@ de piscar, com uma grade larga e rolagem infinita. O Melhorar imagem agora tamb�
 
 O Windows 0.2.17 e o Linux 0.2.2 levam a interface nova, com tudo o que está acima. O Roku 1.0.4 ganha o pôster personalizado.
 
-[Baixar a v1.0.28](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.28) (Android, LG, Samsung e Windows), [baixar o Linux 0.2.5](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.5) e [baixar o Roku 1.0.8](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.8).
+[Baixar a v1.0.28](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.28) (Android, LG, Samsung e Windows), [baixar o Linux 0.2.6](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.6) e [baixar o Roku 1.0.8](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.8).
 
 ### Perfis independentes
 
@@ -655,7 +655,7 @@ Chromecast. Para torrent use um addon com debrid. A versão 1.0.5 inclui o Calen
 ## Instalação
 
 Todos os arquivos ficam na página de **[Releases](../../releases)**. Não precisa compilar nada.
-O Android, a LG, a Samsung e o Windows estão na [release v1.0.28](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.28). O Linux e o Roku têm cada um a sua release, a [linux-v0.2.5](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.5) e a [roku-v1.0.8](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.8).
+O Android, a LG, a Samsung e o Windows estão na [release v1.0.28](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.28). O Linux e o Roku têm cada um a sua release, a [linux-v0.2.6](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.6) e a [roku-v1.0.8](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.8).
 
 | Aparelho | Arquivo | Precisa de |
 |---|---|---|
@@ -751,10 +751,10 @@ A TV de 2016 (Tizen 2.4) não é atendida.
 <details>
 <summary><b>Linux</b></summary>
 
-Na [release Linux 0.2.5](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.5), escolha o instalador completo do processador.
+Na [release Linux 0.2.6](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.6), escolha o instalador completo do processador.
 
-- [Intel ou AMD de 64 bits](https://github.com/LucasR0cha/JOTV-Android/releases/download/linux-v0.2.5/JOTV-Linux-v0.2.5-x86_64-setup.run)
-- [ARM64 ou AArch64](https://github.com/LucasR0cha/JOTV-Android/releases/download/linux-v0.2.5/JOTV-Linux-v0.2.5-aarch64-setup.run)
+- [Intel ou AMD de 64 bits](https://github.com/LucasR0cha/JOTV-Android/releases/download/linux-v0.2.6/JOTV-Linux-v0.2.6-x86_64-setup.run)
+- [ARM64 ou AArch64](https://github.com/LucasR0cha/JOTV-Android/releases/download/linux-v0.2.6/JOTV-Linux-v0.2.6-aarch64-setup.run)
 
 1. Feche o JOTV. Nas propriedades do arquivo, habilite a permissão de execução.
 2. Abra o instalador e escolha **Instalar e abrir**. A instalação vale para a conta atual e dispensa senha de administrador.
@@ -772,8 +772,8 @@ Não é necessário FUSE nem instalar manualmente as dependências do aplicativo
 Quem usa AppImage deve executar o novo instalador uma vez. Perfis e configurações são preservados.
 O menu do atalho oferece **Desinstalar JOTV**, mantendo os dados da conta. Faça um backup nas Configurações antes de trocar de aparelho.
 
-Os pacotes [amd64.deb](https://github.com/LucasR0cha/JOTV-Android/releases/download/linux-v0.2.5/JOTV-Linux-v0.2.5-amd64.deb)
-e [arm64.deb](https://github.com/LucasR0cha/JOTV-Android/releases/download/linux-v0.2.5/JOTV-Linux-v0.2.5-arm64.deb)
+Os pacotes [amd64.deb](https://github.com/LucasR0cha/JOTV-Android/releases/download/linux-v0.2.6/JOTV-Linux-v0.2.6-amd64.deb)
+e [arm64.deb](https://github.com/LucasR0cha/JOTV-Android/releases/download/linux-v0.2.6/JOTV-Linux-v0.2.6-arm64.deb)
 também estão disponíveis para Debian, Ubuntu e compatíveis. Eles usam as bibliotecas da distribuição.
 As versões Linux têm numeração independente das outras plataformas.
 
