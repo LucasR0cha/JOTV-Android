@@ -89,10 +89,39 @@ class PlaybackContractsTest {
             }
         }.build()
         val url = "https://addon.example/origem"
-        assertEquals("application/x-mpegURL", sniffPlaybackMimeType(client, url, emptyMap()))
-        assertNull(sniffPlaybackMimeType(client, url, mapOf("Referer" to STREAM_REFERER)))
-        assertNull(sniffPlaybackMimeType(client, url, mapOf("Range" to "bytes=0-1023")))
-        assertNull(sniffPlaybackMimeType(client, url, mapOf("accept-encoding" to "gzip")))
+        assertEquals(AdaptivePlayback("https://cdn.example/playlist", "application/x-mpegURL"), sniffAdaptivePlayback(client, url, emptyMap()))
+        assertEquals(AdaptivePlayback(url, "application/x-mpegURL"), sniffAdaptivePlayback(client, url, mapOf("Authorization" to "Bearer exemplo")))
+        assertNull(sniffAdaptivePlayback(client, url, mapOf("Referer" to STREAM_REFERER)))
+        assertNull(sniffAdaptivePlayback(client, url, mapOf("Range" to "bytes=0-1023")))
+        assertNull(sniffAdaptivePlayback(client, url, mapOf("accept-encoding" to "gzip")))
+    }
+
+    @Test fun tentaNovamenteQuandoORedirecionamentoRetorna404() {
+        val source = "http://addon.example/abrir"
+        val finalUrl = "https://cdn.example/assistir.m3u8?token=exemplo"
+        var requests = 0
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            if (++requests == 1) {
+                val upgrade = response(request, 301).newBuilder().body(null).build()
+                response(request.newBuilder().url("https://addon.example/abrir").build(), 404)
+                    .newBuilder().priorResponse(upgrade).build()
+            } else {
+                response(request.newBuilder().url(finalUrl).build(), 200)
+            }
+        }.build()
+        assertTrue(needsAdaptiveProbe(source))
+        assertFalse(needsAdaptiveProbe(finalUrl))
+        assertEquals(AdaptivePlayback(finalUrl, "application/x-mpegURL"), sniffAdaptivePlayback(client, source, emptyMap()))
+        assertEquals(2, requests)
+
+        requests = 0
+        val absent = OkHttpClient.Builder().addInterceptor { chain ->
+            requests++
+            response(chain.request(), 404)
+        }.build()
+        assertNull(sniffAdaptivePlayback(absent, source, emptyMap()))
+        assertEquals(1, requests)
     }
 
     @Test fun mp4MantemCompatibilidadeSemTrocarRefererDoAddon() {

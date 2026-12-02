@@ -82,13 +82,19 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.UnrecognizedInputFormatException
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.joabtv.app.data.local.SubLangs
+import com.joabtv.app.data.remote.AdaptivePlayback
+import com.joabtv.app.data.remote.adaptivePlayback
+import com.joabtv.app.data.remote.needsAdaptiveProbe
 import com.joabtv.app.data.remote.playbackHeaders
 import com.joabtv.app.data.remote.playbackHttpClient
+import com.joabtv.app.data.remote.resolveAdaptivePlayback
 import com.joabtv.app.data.torrent.TorrentMagnet
 import com.joabtv.app.data.torrent.Torrents
 import com.joabtv.app.ui.common.ImmersiveFullscreen
@@ -383,12 +389,13 @@ private fun PlayerSourceEffects(s: PlayerSession) = with(s) {
         }
         try {
             val playbackHeaders = if (play == url) activeStreamHeaders else emptyMap()
-            // O link vai direto para o ExoPlayer. Olhar o começo dele antes custava um pedido inteiro a mais em toda
-            // abertura e troca (até 8 s em link lento). Só HLS ou DASH sem extensão precisam disso, e eles caem no
-            // erro de formato desconhecido, que olha o link e abre de novo (onPlayerError).
-            val mime = sniffedMime[play]
+            // Na primeira abertura o link vai direto para o ExoPlayer. A recuperação reutiliza a playlist que encontrou.
+            val recovery = adaptiveRetry?.takeIf { it.first == play }?.second
+            adaptiveRetry = null
+            adaptiveTried = recovery != null
+            val mime = recovery?.mimeType ?: sniffedMime[play]
             playingUri = play; playingHeaders = playbackHeaders
-            val item = mediaItemFor(context, play).buildUpon().apply { if (mime != null) setMimeType(mime) }.build()
+            val item = mediaItemFor(context, recovery?.url ?: play).buildUpon().apply { if (mime != null) setMimeType(mime) }.build()
             exoPlayer.setMediaSource(mediaSourceFactory(context, playbackHeaders).createMediaSource(item))
             exoPlayer.prepare()
             if (!didSeek && pendingSeekMs > 0) { exoPlayer.seekTo(pendingSeekMs); didSeek = true }
@@ -425,22 +432,30 @@ private fun PlayerSourceEffects(s: PlayerSession) = with(s) {
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 // Falha da melhoria de imagem não é falha da fonte. Desliga a melhoria e segue do mesmo ponto.
                 if (handleImageEffectError(error)) return
-                // Formato desconhecido num link sem extensão. Olha o começo do link uma vez e, se for HLS ou DASH, abre de novo.
                 val uri = playingUri
-                if (uri != null && unknownFormat(error) && sniffTried.add(uri)) {
-                    val headers = playingHeaders
-                    val token = reloadToken
-                    val source = streamUrl
-                    scope.launch {
-                        val mime = com.joabtv.app.data.remote.resolvePlaybackMimeType(uri, headers)
-                        if (token != reloadToken || playingUri != uri || streamUrl != source) return@launch
-                        if (mime != null) {
-                            sniffedMime[uri] = mime
-                            pendingSeekMs = maxOf(pendingSeekMs, position); didSeek = false
-                            reloadToken++
-                        } else movieErrored = true
+                if (uri != null && !movieStarted && !adaptiveTried && needsAdaptiveProbe(uri)) {
+                    val causes = generateSequence(error.cause) { it.cause }.take(8).toList()
+                    val notFound = causes.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().any { it.responseCode == 404 }
+                    if (unknownFormat(error) || notFound) {
+                        adaptiveTried = true
+                        val headers = playingHeaders
+                        val token = reloadToken
+                        val source = streamUrl
+                        val destination = causes.filterIsInstance<UnrecognizedInputFormatException>().firstOrNull()?.uri
+                        scope.launch {
+                            // Se o próprio ExoPlayer já chegou à playlist, aproveita o endereço que respondeu.
+                            val recovery = destination?.let { adaptivePlayback(uri, it.toString(), headers) }
+                                ?: resolveAdaptivePlayback(uri, headers)
+                            if (token != reloadToken || playingUri != uri || streamUrl != source) return@launch
+                            if (recovery != null) {
+                                sniffedMime[uri] = recovery.mimeType
+                                adaptiveRetry = uri to recovery
+                                pendingSeekMs = maxOf(pendingSeekMs, position); didSeek = false
+                                reloadToken++
+                            } else movieErrored = true
+                        }
+                        return
                     }
-                    return
                 }
                 movieErrored = true // fonte direta falhou → tenta a próxima
             }
@@ -1424,7 +1439,8 @@ internal class PlayerSession(
     val playedUrls = run { mutableStateSetOf<String>() }
     // Formato descoberto depois que o ExoPlayer não reconheceu o arquivo (HLS ou DASH sem extensão no link).
     val sniffedMime = run { mutableMapOf<String, String>() }
-    val sniffTried = run { mutableSetOf<String>() }
+    var adaptiveTried = false
+    var adaptiveRetry: Pair<String, AdaptivePlayback>? = null
     // Link que o ExoPlayer está abrindo agora (o do debrid quando a fonte é torrent) e os cabeçalhos dele.
     var playingUri: String? = null
     var playingHeaders: Map<String, String> = emptyMap()
@@ -1673,9 +1689,9 @@ internal class PlayerSession(
             }
             if (generation != extGeneration || extUrl != src.url) return@launch
             val headers = if (play == src.url) src.stream?.headers.orEmpty() else emptyMap()
-            val mime = com.joabtv.app.data.remote.resolvePlaybackMimeType(play, headers)
+            val resolved = resolveAdaptivePlayback(play, headers)
             val item = try {
-                mediaItemFor(context, play).buildUpon().apply { if (mime != null) setMimeType(mime) }.build()
+                mediaItemFor(context, resolved?.url ?: play).buildUpon().apply { if (resolved != null) setMimeType(resolved.mimeType) }.build()
             } catch (_: com.joabtv.app.data.torrent.TorrentUnavailable) {
                 return@launch giveUp("Este aparelho não toca torrent.")
             }

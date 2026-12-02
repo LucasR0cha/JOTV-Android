@@ -58,29 +58,53 @@ internal fun playbackMimeType(url: String, contentType: String = "", prefix: Str
     }
 }
 
+internal data class AdaptivePlayback(val url: String, val mimeType: String)
+
+internal fun needsAdaptiveProbe(url: String): Boolean =
+    url.toHttpUrlOrNull() != null && playbackMimeType(url) == null && !isProgressiveMediaUrl(url)
+
+internal fun adaptivePlayback(
+    source: String,
+    destination: String,
+    headers: Map<String, String>,
+    contentType: String = "",
+    prefix: String = "",
+): AdaptivePlayback? {
+    val mimeType = playbackMimeType(destination, contentType, prefix) ?: return null
+    // Se o addon deu cabeçalhos, o cliente precisa repetir o redirecionamento para aplicar as regras de encaminhamento.
+    val url = if (headers.isEmpty() && destination.toHttpUrlOrNull() != null) destination else source
+    return AdaptivePlayback(url, mimeType)
+}
+
 /** Alguns addons usam links sem extensão para HLS e DASH. */
-internal suspend fun resolvePlaybackMimeType(url: String, headers: Map<String, String>): String? {
-    playbackMimeType(url)?.let { return it }
-    if (!url.startsWith("http", ignoreCase = true) || isProgressiveMediaUrl(url)) return null
+internal suspend fun resolveAdaptivePlayback(url: String, headers: Map<String, String>): AdaptivePlayback? {
+    adaptivePlayback(url, url, headers)?.let { return it }
+    if (!needsAdaptiveProbe(url)) return null
     return withContext(Dispatchers.IO) {
-        runCatching {
-            val client = playbackHttpClient.newBuilder().callTimeout(8, TimeUnit.SECONDS).build()
-            sniffPlaybackMimeType(client, url, headers)
-        }.getOrNull()
+        runCatching { sniffAdaptivePlayback(playbackHttpClient, url, headers) }.getOrNull()
     }
 }
 
 // Alguns redirecionadores de playlists recusam Range. A leitura do corpo continua limitada a 1 KB.
-internal fun sniffPlaybackMimeType(client: OkHttpClient, url: String, headers: Map<String, String>): String? {
+internal fun sniffAdaptivePlayback(client: OkHttpClient, url: String, headers: Map<String, String>): AdaptivePlayback? {
     val request = Request.Builder().url(url)
         .apply { playbackHeaders(headers).forEach { (key, value) -> header(key, value) } }
         .build()
-    return client.newCall(request).execute().use { response ->
-        if (!response.isSuccessful) return@use null
-        val finalUrl = response.request.url.toString()
-        val contentType = response.header("Content-Type").orEmpty()
-        playbackMimeType(finalUrl, contentType)
-            ?: if (contentType.startsWith("video/", ignoreCase = true)) null
-            else playbackMimeType(finalUrl, contentType, response.peekBody(1024).string())
+    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8)
+    repeat(2) {
+        val call = client.newCall(request)
+        call.timeout().deadlineNanoTime(deadline)
+        call.execute().use { response ->
+            if (response.isSuccessful) {
+                val finalUrl = response.request.url.toString()
+                val contentType = response.header("Content-Type").orEmpty()
+                return adaptivePlayback(url, finalUrl, headers, contentType)
+                    ?: if (contentType.startsWith("video/", ignoreCase = true)) null
+                    else adaptivePlayback(url, finalUrl, headers, contentType, response.peekBody(1024).string())
+            }
+            // Um 404 depois do redirecionamento pode ser temporário. O segundo pedido compartilha o mesmo prazo.
+            if (response.code != 404 || response.priorResponse == null) return null
+        }
     }
+    return null
 }
