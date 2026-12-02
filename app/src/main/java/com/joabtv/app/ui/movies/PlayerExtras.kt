@@ -1,9 +1,15 @@
 package com.joabtv.app.ui.movies
 
 import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import com.joabtv.app.data.local.ExtAudioPick
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -342,3 +348,99 @@ class ExtAudioSync(
         if (held) { held = false; if (resumeMain) main.playWhenReady = true; resumeMain = false; onHold(false) }
     }
 }
+
+/** Aviso de quando o som sai codificado para o receptor e não passa PCM pelo app. */
+internal const val SYNC_PASSTHROUGH = "O som vai codificado direto para o receptor, então não dá para comparar. Ajuste com os botões."
+
+/**
+ * Ouvido do ajuste sozinho. Passa o PCM decodificado pelo [EnvelopeMeter] antes de tocar, com o
+ * tempo de mídia de cada pedaço. Som que sai codificado para o receptor (AC3 direto pela HDMI) não
+ * tem PCM, e aí o histórico fica bloqueado e vale o ajuste à mão.
+ */
+@OptIn(UnstableApi::class)
+private class EnvelopeSink(sink: AudioSink, private val env: SyncEnvelope) : ForwardingAudioSink(sink) {
+    private val meter = EnvelopeMeter(env)
+    private var offsetUs = 0L
+    private var logNext = true
+    private var frameBytes = 0
+    // O tocador corta o começo do codificador (o atraso do AAC, 1024 amostras) depois deste ponto, só no
+    // primeiro trecho de cada formato. Sem tirar aqui, o tempo deste lado sai uns 21 ms adiantado (medido no emulador).
+    private var pendingTrim = 0
+    private var trimStartUs = -1L
+    private var fresh = true
+    private var lastBuf: java.nio.ByteBuffer? = null
+    private var lastPts = 0L
+
+    override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
+        val bytes = if (inputFormat.sampleMimeType != MimeTypes.AUDIO_RAW) 0 else when (inputFormat.pcmEncoding) {
+            C.ENCODING_PCM_16BIT -> 2
+            C.ENCODING_PCM_24BIT -> 3
+            C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT -> 4
+            else -> 0
+        }
+        if (bytes == 0) {
+            meter.off()
+            env.blocked = SYNC_PASSTHROUGH
+        } else {
+            env.blocked = null
+            // A troca da ordem dos canais vem depois deste ponto. O centro do 5.1 é o canal que vai para a saída 2.
+            meter.configure(inputFormat.sampleRate, inputFormat.channelCount, bytes, inputFormat.pcmEncoding == C.ENCODING_PCM_FLOAT, outputChannels?.getOrNull(2) ?: 2)
+        }
+        frameBytes = bytes * inputFormat.channelCount
+        pendingTrim = if (bytes > 0) inputFormat.encoderDelay else 0
+        trimStartUs = -1L; fresh = true; lastBuf = null
+        logNext = true
+        android.util.Log.i("ExtAudio", "ouvido ${inputFormat.sampleMimeType} pcm ${inputFormat.pcmEncoding} ${inputFormat.sampleRate} Hz " +
+            "${inputFormat.channelCount} canais, atraso do codificador ${inputFormat.encoderDelay}")
+        super.configure(inputFormat, specifiedBufferSize, outputChannels)
+    }
+
+    override fun setOutputStreamOffsetUs(outputStreamOffsetUs: Long) {
+        offsetUs = outputStreamOffsetUs
+        super.setOutputStreamOffsetUs(outputStreamOffsetUs)
+    }
+
+    override fun handleBuffer(buffer: java.nio.ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
+        // Com a saída cheia o mesmo pedaço volta. Só a primeira vez conta.
+        // Pedaço vazio o tocador também ignora (o decodificador do AAC às vezes manda um no começo).
+        if (buffer.hasRemaining() && (buffer !== lastBuf || presentationTimeUs != lastPts)) {
+            lastBuf = buffer; lastPts = presentationTimeUs
+            fresh = false
+            val us = presentationTimeUs - offsetUs
+            if (logNext) { logNext = false; android.util.Log.i("ExtAudio", "ouvido começa em ${us / 1000} ms, corte do codificador $pendingTrim") }
+            if (pendingTrim > 0 && frameBytes > 0) {
+                // O que sobra depois do corte toca no tempo do primeiro pedaço com som.
+                if (trimStartUs < 0) trimStartUs = us
+                val frames = buffer.remaining() / frameBytes
+                val skip = minOf(pendingTrim, frames)
+                pendingTrim -= skip
+                if (skip < frames) {
+                    meter.feed(buffer.duplicate().apply { position(position() + skip * frameBytes) }.slice(), trimStartUs)
+                    trimStartUs = -1L
+                }
+            } else if (trimStartUs >= 0) {
+                // O corte acabou junto com um pedaço. Este é o primeiro que toca, no tempo do começo.
+                meter.feed(buffer, trimStartUs)
+                trimStartUs = -1L
+            } else meter.feed(buffer, us)
+        }
+        return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+    }
+
+    // Pulo depois do começo não tem corte do codificador, o tocador só corta o primeiro trecho de cada formato.
+    override fun flush() {
+        meter.reset(); logNext = true; lastBuf = null
+        if (!fresh) { pendingTrim = 0; trimStartUs = -1L }
+        super.flush()
+    }
+
+    override fun reset() { meter.reset(); super.reset() }
+}
+
+/** Fábrica do tocador com o ouvido do ajuste sozinho, gravando em [env]. */
+@OptIn(UnstableApi::class)
+internal fun envelopeRenderers(context: android.content.Context, env: SyncEnvelope): DefaultRenderersFactory =
+    object : DefaultRenderersFactory(context) {
+        override fun buildAudioSink(context: android.content.Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink? =
+            super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams)?.let { EnvelopeSink(it, env) }
+    }.setEnableDecoderFallback(true)

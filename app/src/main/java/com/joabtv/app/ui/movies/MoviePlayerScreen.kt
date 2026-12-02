@@ -313,6 +313,8 @@ private fun PlayerSourceEffects(s: PlayerSession) = with(s) {
     LaunchedEffect(streamUrl, activeStreamHeaders, reloadToken) {
         val url = streamUrl ?: return@LaunchedEffect
         triedUrls += url
+        // Outro vídeo tem outro tempo. O que o ajuste sozinho ouviu do anterior não serve mais.
+        mainEnvelope.clear(); stopAutoSync()
         debridStatus = null
         movieStarted = false
         movieErrored = false
@@ -622,9 +624,10 @@ private fun PlayerPlaybackEffects(s: PlayerSession) = with(s) {
             activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER
         }
     }
-    // Auto-hide dos controles
-    LaunchedEffect(controlsVisible, isPlaying, streamUrl, chipFocused) {
-        if (controlsVisible && !chipFocused && (isPlaying || streamUrl == null)) { delay(4500); controlsVisible = false }
+    // Auto-hide dos controles. Vale também com o foco num botão da fileira (antes ficava para sempre), e cada seta entre os
+    // botões recomeça a contagem. Pausado continua à vista.
+    LaunchedEffect(controlsVisible, isPlaying, streamUrl, chipFocused, chipIdx) {
+        if (controlsVisible && (isPlaying || streamUrl == null)) { delay(4500); controlsVisible = false; chipFocused = false }
     }
 
     // Pausa em background + SALVA o progresso no ON_STOP (app minimizado/morto pelo SO) — senão
@@ -853,6 +856,13 @@ private fun PlayerScreenContent(s: PlayerSession) = with(s) {
                 if (sourceFailed) return@onKeyEvent false
                 if (ev.type != KeyEventType.KeyDown) return@onKeyEvent false
                 val kc = ev.nativeKeyEvent.keyCode
+                // Tela travada. O volume vai para o sistema sem mostrar os controles (antes ele abria os controles e o cadeado
+                // perdia o efeito). Qualquer outra tecla só mostra o cadeado.
+                if (locked) {
+                    if (kc == KeyEvent.KEYCODE_VOLUME_UP || kc == KeyEvent.KEYCODE_VOLUME_DOWN || kc == KeyEvent.KEYCODE_VOLUME_MUTE) return@onKeyEvent false
+                    lockHintVisible = true
+                    return@onKeyEvent true
+                }
                 if (showNextPrompt) {
                     return@onKeyEvent when (kc) {
                         KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
@@ -876,6 +886,7 @@ private fun PlayerScreenContent(s: PlayerSession) = with(s) {
                         KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> shift(-10.0)
                         KeyEvent.KEYCODE_PROG_YELLOW -> seekBy(-5_000)
                         KeyEvent.KEYCODE_PROG_RED -> audioDelay = 0.0
+                        KeyEvent.KEYCODE_PROG_GREEN -> autoSync(manual = true)
                         KeyEvent.KEYCODE_SPACE -> togglePlay()
                         KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
                             syncBarOpen = false; saveExt()
@@ -986,7 +997,7 @@ private fun PlayerScreenContent(s: PlayerSession) = with(s) {
                 var playerViewInstance by remember { mutableStateOf<PlayerView?>(null) }
                 val subtitleDensity = LocalDensity.current
                 val subtitleTextPx = with(subtitleDensity) { (if (isTv) 24.sp else 18.sp).toPx() } * subSize
-                val subtitleBottomPx = with(subtitleDensity) { (if (controlsVisible) controlsHeight + 12.dp else if (syncBarOpen) 190.dp else 32.dp).roundToPx() }
+                val subtitleBottomPx = with(subtitleDensity) { (if (controlsVisible) controlsHeight + 12.dp else if (syncBarOpen) 250.dp else 32.dp).roundToPx() }
                 // Com os controles à vista o play fica no centro. Se entre ele e a barra de baixo não sobra altura para uma linha de legenda
                 // (celular deitado), a legenda espera os controles sumirem, em vez de passar por baixo dos botões.
                 // O painel de Melhorar imagem também esconde a legenda, que passaria por baixo dele.
@@ -1038,7 +1049,7 @@ private fun PlayerScreenContent(s: PlayerSession) = with(s) {
                 // Legenda externa desenhada aqui, com o atraso escolhido.
                 if (selectedSubUrl != null && externalCues.isNotEmpty() && !sourcePanelOpen && !sourceFailed && !subsHidden) {
                     ExternalSubtitle(externalCues, exoPlayer, (subDelay * 1000).toLong(), subSize, subBg, isTv, controlsVisible || syncBarOpen,
-                        bottomInset = if (controlsVisible) controlsHeight + 12.dp else if (syncBarOpen) 190.dp else 32.dp)
+                        bottomInset = if (controlsVisible) controlsHeight + 12.dp else if (syncBarOpen) 250.dp else 32.dp)
                 }
 
                 // Transmitindo p/ Chromecast: a mídia roda na TV; celular vira controle.
@@ -1111,7 +1122,7 @@ private fun PlayerScreenContent(s: PlayerSession) = with(s) {
                     )
                 }
 
-                AnimatedVisibility(controlsVisible && !inPip && !syncBarOpen && !showNextPrompt, enter = fadeIn(), exit = fadeOut()) {
+                AnimatedVisibility(controlsVisible && !locked && !inPip && !syncBarOpen && !showNextPrompt, enter = fadeIn(), exit = fadeOut()) {
                     CustomPlayerControls(
                         title = displayTitle,
                         clock = clockLine(System.currentTimeMillis(), position, duration, speeds[speedIdx]),
@@ -1165,7 +1176,7 @@ private fun PlayerScreenContent(s: PlayerSession) = with(s) {
 
                 // Topo-direito: círculos pequenos (Transmitir · Girar · Travar · Voltar) — estilo print.
                 AnimatedVisibility(
-                    controlsVisible && !inPip, enter = fadeIn(), exit = fadeOut(),
+                    controlsVisible && !locked && !inPip, enter = fadeIn(), exit = fadeOut(),
                     modifier = Modifier.align(Alignment.TopEnd),
                 ) {
                     PlayerTopActions(
@@ -1204,7 +1215,7 @@ private fun PlayerScreenContent(s: PlayerSession) = with(s) {
             else -> {
                 CircularProgressIndicator(color = Accent, strokeWidth = 4.dp, modifier = Modifier.align(Alignment.Center))
 
-                AnimatedVisibility(controlsVisible && !inPip, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopStart)) {
+                AnimatedVisibility(controlsVisible && !locked && !inPip, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopStart)) {
                     Row(
                         Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.78f), Color.Transparent)))
                             .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
@@ -1233,6 +1244,14 @@ private fun PlayerScreenContent(s: PlayerSession) = with(s) {
                 onBack5 = { seekBy(-5_000); controlsVisible = false },
                 onZero = { audioDelay = 0.0 },
                 onClose = { syncBarOpen = false; saveExt() },
+                autoBusy = autoBusy,
+                autoText = when {
+                    !autoBusy -> autoNote
+                    paused -> "Dê play para eu ouvir os dois áudios"
+                    else -> "Ouvindo os dois áudios…"
+                },
+                onAuto = { autoSync(manual = true) },
+                television = isTv,
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
@@ -1458,6 +1477,16 @@ internal class PlayerSession(
     var syncBarOpen by run { mutableStateOf(false) }
     var extRestored by run { mutableStateOf(false) }
     val extKey get() = "$type:$tmdbId"
+    // Ajuste sozinho. Cada tocador guarda a energia do próprio som enquanto toca, e o estimador
+    // procura onde o som da outra fonte casa com o do vídeo.
+    val mainEnvelope = SyncEnvelope(MAIN_SYNC_FRAMES)
+    private var extEnvelope: SyncEnvelope? = null
+    private val delayFinder = AudioDelayFinder()
+    private var autoJob: kotlinx.coroutines.Job? = null
+    /** O ajuste sozinho está ouvindo. O botão gira e não aceita outro toque. */
+    var autoBusy by run { mutableStateOf(false) }
+    /** Resultado do último ajuste sozinho, mostrado na barra de sincronia. */
+    var autoNote by run { mutableStateOf("") }
     // Transmitindo p/ Chromecast (mídia roda na TV; celular vira controle)
     var casting by run { mutableStateOf(false) }
     // Overlay de gesto (volume/brilho) — null = escondido
@@ -1504,7 +1533,7 @@ internal class PlayerSession(
             .build()
         try {
             ExoPlayer.Builder(context)
-                .setRenderersFactory(androidx.media3.exoplayer.DefaultRenderersFactory(context).setEnableDecoderFallback(true))
+                .setRenderersFactory(envelopeRenderers(context, mainEnvelope))
                 .setLoadControl(com.joabtv.app.ui.common.playbackLoadControl(context))
                 .setMediaSourceFactory(mediaSourceFactory(context))
                 .setAudioAttributes(audioAttrs, true)
@@ -1603,9 +1632,12 @@ internal class PlayerSession(
     }
     fun dropExt() {
         extGeneration++
+        stopAutoSync()
         extSync?.release()
         extSync = null; extSource = null; extUrl = null; extHeld = false; extPreparing = false; syncBarOpen = false
+        extEnvelope = null
     }
+    fun stopAutoSync() { autoJob?.cancel(); autoJob = null; autoBusy = false; autoNote = "" }
     fun extSelected(src: MoviePlayerSource): Boolean = extUrl == src.url && extSource?.addon == src.addon && extSource?.stream?.headers == src.stream?.headers
     /** Por que [src] não serve como som de outra fonte, ou "" se serve. Magnet e NZB viram link direto pelo debrid. */
     fun extBlock(src: MoviePlayerSource): String =
@@ -1645,8 +1677,9 @@ internal class PlayerSession(
                 return@launch giveUp("Este aparelho não toca torrent.")
             }
             if (generation != extGeneration || extUrl != src.url) return@launch
+            val envelope = SyncEnvelope(EXT_SYNC_FRAMES)
             val ext = ExoPlayer.Builder(context)
-                .setRenderersFactory(androidx.media3.exoplayer.DefaultRenderersFactory(context).setEnableDecoderFallback(true))
+                .setRenderersFactory(envelopeRenderers(context, envelope))
                 .setMediaSourceFactory(mediaSourceFactory(context, headers)).build().apply {
                 // Só o som. Sem decodificar imagem nem legenda.
                 trackSelectionParameters = trackSelectionParameters.buildUpon()
@@ -1657,6 +1690,7 @@ internal class PlayerSession(
                 setMediaItem(item)
             }
             extPreparing = false
+            extEnvelope = envelope
             extSync = ExtAudioSync(
                 exoPlayer, ext, scope, audioDelay,
                 onHold = { if (generation == extGeneration) extHeld = it },
@@ -1665,6 +1699,58 @@ internal class PlayerSession(
                     if (generation == extGeneration && extSelected(src)) { extSync = null; dropExt(); toastMsg = msg; onDone(false) }
                 },
             )
+        }
+    }
+    /**
+     * Ajuste sozinho. Compara o som do vídeo com o da outra fonte e aplica o atraso achado. Só aceita
+     * duas respostas seguras iguais (até 30 ms), com 5 s de som entre uma e outra, e desiste se a
+     * pessoa mexer na sincronia no meio. [manual] veio do botão, senão é a tentativa de quando o som entra.
+     */
+    fun autoSync(manual: Boolean) {
+        if (autoJob?.isActive == true) return
+        val ext = extEnvelope ?: return
+        val generation = extGeneration
+        autoBusy = true; autoNote = ""
+        autoJob = scope.launch {
+            val mine = audioDelay
+            var prev: Double? = null
+            var heard = 0L
+            val limit = if (manual) 120_000L else 180_000L
+            var found: Double? = null
+            var note: String
+            while (true) {
+                // A pessoa mexeu na sincronia ou trocou o som. Vale o que ela fez.
+                if (generation != extGeneration || audioDelay != mine) { autoBusy = false; return@launch }
+                val blocked = mainEnvelope.blocked ?: ext.blocked
+                if (blocked != null) { note = blocked; break }
+                val g = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { delayFinder.find(mainEnvelope, ext) }
+                android.util.Log.i("ExtAudio", "ajuste sozinho depois de ${heard / 1000} s, $g")
+                if (g != null && g.sure) {
+                    val p = prev
+                    if (p != null && kotlin.math.abs(p - g.delaySec) <= 0.03) { found = Math.round(g.delaySec * 1000) / 1000.0; note = ""; break }
+                    prev = g.delaySec
+                } else prev = null
+                if (heard >= limit) { note = "Não achei com segurança. Ajuste com os botões."; break }
+                // Só conta o tempo com o vídeo tocando. Parado não chega som novo.
+                var waited = 0L
+                while (waited < 5_000) { delay(500); if (exoPlayer.isPlaying) waited += 500 }
+                heard += waited
+            }
+            if (generation != extGeneration || audioDelay != mine) { autoBusy = false; return@launch }
+            val d = found
+            if (d != null) {
+                // Na tentativa de quando o som entra, diferença pequena não vale um corte no som.
+                val changed = manual || kotlin.math.abs(d - audioDelay) > 0.04
+                if (changed) audioDelay = d
+                note = if (changed) "Achei. " + audioDelayLabel(d) + "." else "Os dois já estavam juntos."
+            }
+            autoBusy = false
+            autoNote = note
+            if (!syncBarOpen) toastMsg = when {
+                d != null -> "Sincronia do som acertada sozinha (${audioDelayLabel(audioDelay).lowercase()})"
+                manual || mainEnvelope.blocked != null || ext.blocked != null -> note
+                else -> "Não deu para acertar a sincronia sozinho. Se a voz não bater, use Ajustar sincronia."
+            }
         }
     }
     // ── Gestos de volume (direita) e brilho (esquerda) — só celular (toque) ──
@@ -1965,6 +2051,7 @@ internal class PlayerSession(
             debrid = if (episodeVm.debridCached(s.url) == true || episodeVm.debridNow(s.url, season, episode) != null ||
                 com.joabtv.app.data.debrid.DebridLinks.cachedTag(s.stream?.name.orEmpty())
             ) 2 else 0,
+            kind = s.stream?.kind.orEmpty(),
         )
     }
 
@@ -1986,7 +2073,7 @@ internal class PlayerSession(
     ): Int = bestIndex(
         facts(sources, season, episode),
         progressVm.maxQuality, progressVm.audioPref, preferUrl,
-        preferredAddon, preferredQuality, if (fallback) failedAddons else emptySet(), early,
+        preferredAddon, preferredQuality, if (fallback) failedAddons else emptySet(), early, episodeVm.usenetActive(),
     ) { i ->
         (!fallback || (sources[i].url !in triedUrls && sources[i].url != streamUrl)) &&
             episodeVm.allowsAutomatic(sources[i], season, episode)
@@ -2033,7 +2120,7 @@ internal class PlayerSession(
         // Mesma barra do detalhe (SourceFilters.kt), sobre o que se sabe de cada fonte.
         val known = facts().associateBy { it.url }
         val fact = { s: com.joabtv.app.data.remote.StremioStream ->
-            known[s.url]?.copy(addon = s.addon, label = s.releaseText.ifBlank { s.label }) ?: com.joabtv.app.data.remote.SourceFacts(s.url, s.addon, s.releaseText.ifBlank { s.label }, s.qualityRank)
+            known[s.url]?.copy(addon = s.addon, label = s.releaseText.ifBlank { s.label }) ?: com.joabtv.app.data.remote.SourceFacts(s.url, s.addon, s.releaseText.ifBlank { s.label }, s.qualityRank, kind = s.kind)
         }
         val chips = sourceChips(groups, fact, sourceFilter, sourceAddon)
         val filtered = sourceFilter != "all" || sourceAddon != "all"
@@ -2150,6 +2237,16 @@ internal class PlayerSession(
             sub = if (extHeld || extPreparing) "Preparando o som…" else audioDelayLabel(audioDelay),
             fixed = true, disabled = extHeld || extPreparing,
         ) { syncBarOpen = true; controlsVisible = false })
+        // Na TV sem teclas coloridas este é o caminho do ajuste sozinho. No celular ele também está na barra.
+        if (ext != null) add(TvPlayerAction(
+            "Ajustar sozinho", false, false,
+            sub = when {
+                autoBusy -> if (paused) "Dê play para eu ouvir os dois áudios" else "Ouvindo os dois áudios…"
+                autoNote.isNotBlank() -> autoNote
+                else -> "Ouve os dois áudios e acerta a sincronia"
+            },
+            fixed = true, disabled = extHeld || extPreparing || autoBusy, keepOpen = true,
+        ) { if (!extHeld && !extPreparing) autoSync(manual = true) })
         fun backToOwn() { val had = ext != null; dropExt(); if (had) saveExt() }
         if (audioGroups.size > 1) audioGroups.forEachIndexed { i, g ->
             add(TvPlayerAction(audioTrackLabel(g, i), false, ext == null && g.isSelected, header = if (i == 0) "Da fonte atual" else "") {
@@ -2176,7 +2273,10 @@ internal class PlayerSession(
                 audioDelay = 0.0
                 toastMsg = "Carregando o som de ${extName(src, title)}…"
                 setExt(src) { ok ->
-                    if (ok) toastMsg = "Som de ${extName(src, title)}. Se a voz não bater com a boca, use Ajustar sincronia."
+                    if (ok) {
+                        toastMsg = "Som de ${extName(src, title)}. Ouvindo os dois para acertar a sincronia."
+                        autoSync(manual = false)
+                    }
                 }
             })
         }

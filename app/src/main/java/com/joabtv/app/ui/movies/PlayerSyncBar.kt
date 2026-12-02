@@ -7,6 +7,9 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -18,9 +21,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.joabtv.app.ui.common.Eyebrow
+import com.joabtv.app.ui.common.SpinningIcon
 import com.joabtv.app.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -36,6 +41,10 @@ internal fun SyncBar(
     onBack5: () -> Unit,
     onZero: () -> Unit,
     onClose: () -> Unit,
+    autoBusy: Boolean,
+    autoText: String,
+    onAuto: () -> Unit,
+    television: Boolean,
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(
@@ -66,6 +75,7 @@ internal fun SyncBar(
                 SyncKey("+1 s", 1.0, onShift, Modifier.weight(1f))
                 SyncKey("+10 s", 10.0, onShift, Modifier.weight(1f))
             }
+            AutoSyncButton(autoBusy, autoText, television, onAuto)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 SyncAction("Voltar 5 s e conferir", Modifier.weight(1.4f), onBack5)
                 SyncAction("Zerar", Modifier.weight(1f), onZero)
@@ -101,6 +111,36 @@ private fun SyncKey(label: String, base: Double, onShift: (Double) -> Unit, modi
         contentAlignment = Alignment.Center,
     ) {
         Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+}
+
+/**
+ * Ajuste sozinho. Ouvindo, gira e não aceita outro toque. Embaixo fica o resultado (o atraso achado
+ * ou o motivo de não ter achado). Na TV a barra não recebe foco, então o botão mostra a tecla.
+ */
+@Composable
+private fun AutoSyncButton(busy: Boolean, text: String, television: Boolean, onClick: () -> Unit) {
+    val accent = Color(0xFF4EA1FF)
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(999.dp))
+                .background(accent.copy(alpha = if (busy) 0.12f else 0.22f))
+                .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
+                .clickable(enabled = !busy, role = Role.Button) { onClick() },
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (busy) SpinningIcon(tint = Color.White, size = 18.dp)
+            else Icon(Icons.Default.GraphicEq, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                if (busy) "Ouvindo os dois áudios…" else if (television) "Ajustar sozinho (tecla verde)" else "Ajustar sozinho",
+                color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+            )
+        }
+        // Durante a escuta o botão já diz o que acontece. A linha só aparece com outra coisa a dizer.
+        val line = if (busy && text == "Ouvindo os dois áudios…") "" else text
+        if (line.isNotBlank()) Text(line, color = TextSecondary, fontSize = 12.sp, textAlign = TextAlign.Center)
     }
 }
 

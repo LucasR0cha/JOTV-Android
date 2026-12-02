@@ -75,11 +75,11 @@ object UsenetTestKit {
         return ByteArrayOutputStream().apply { le(crc, 4); write(sz); write(body) }.toByteArray()
     }
 
-    /** Um volume RAR 5 com um arquivo. method 0 é store, qualquer outro é compressão. */
-    fun rar5Volume(name: String, unpacked: Long, chunk: ByteArray, before: Boolean, after: Boolean, method: Int = 0): ByteArray {
+    /** Um volume RAR 5 com um arquivo. method 0 é store, qualquer outro é compressão. Do segundo em diante o cabeçalho principal leva o número. */
+    fun rar5Volume(name: String, unpacked: Long, chunk: ByteArray, before: Boolean, after: Boolean, method: Int = 0, volume: Int = 0): ByteArray {
         val o = ByteArrayOutputStream()
         o.write(byteArrayOf(0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x01, 0x00))
-        o.write(rar5Header(vint(1), vint(0), vint(1)))
+        o.write(if (volume > 0) rar5Header(vint(1), vint(0), vint(3), vint(volume.toLong())) else rar5Header(vint(1), vint(0), vint(1)))
         val flags = 0x02L or (if (before) 0x08L else 0) or (if (after) 0x10L else 0)
         val n = name.toByteArray()
         o.write(
@@ -113,7 +113,7 @@ object UsenetTestKit {
         val per = (data.size + count - 1) / count
         return (0 until count).map { i ->
             val chunk = data.copyOfRange(i * per, minOf((i + 1) * per, data.size))
-            if (rar5) rar5Volume(name, data.size.toLong(), chunk, i > 0, i < count - 1, method ?: 0)
+            if (rar5) rar5Volume(name, data.size.toLong(), chunk, i > 0, i < count - 1, method ?: 0, volume = i)
             else rar4Volume(name, data.size.toLong(), chunk, i > 0, i < count - 1, method ?: 0x30)
         }
     }

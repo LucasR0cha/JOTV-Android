@@ -204,6 +204,8 @@ data class SourceFacts(
     val wrongTitle: Boolean = false,
     /** Torrent no debrid. 2 = o serviço tem pronto (toca por link direto), 0 = não se sabe ou não tem. */
     val debrid: Int = 0,
+    /** Tipo que o addon deu à fonte (StremioStream.kind). "usenet" marca a Usenet que passa pelo debrid. */
+    val kind: String = "",
 ) {
     val dead get() = probe?.ok == false
     /** Resolução real quando o teste achou, senão a do nome. */
@@ -211,8 +213,14 @@ data class SourceFacts(
     val lang get() = langOf(label)
     /** Torrent que vai tocar pelo motor do aparelho (com cache no debrid ele vira link direto). */
     val p2p get() = TorrentMagnet.isMagnet(url) && debrid < 2
-    val isUsenet get() = USENET_TEXT.containsMatchIn(label) || USENET_URL.containsMatchIn(url)
+    /** Usenet direto no provedor da pessoa, pelo motor NNTP do app (UsenetSources). */
+    val nntp get() = url.startsWith(NNTP_PREFIX)
+    val isUsenet get() = nntp || kind == "usenet" || USENET_TEXT.containsMatchIn(label) || USENET_URL.containsMatchIn(url)
+    /** NZB que vai ao debrid (link nzb do addon, AIOStreams com TorBox). Indexador contra debrid bloqueia a conta por isso. */
+    val debridUsenet get() = isUsenet && !nntp
 }
+
+private const val NNTP_PREFIX = "nntp://nzb/"
 
 // Fora da classe para compilar uma vez só. O filtro Usenet lê isto de toda fonte.
 private val USENET_TEXT = Regex("""\busenet\b|\beasynews\b|\bnzb\b""", RegexOption.IGNORE_CASE)
@@ -228,6 +236,8 @@ fun bestIndex(
     preferredQuality: Int = 0,
     failedAddons: Set<String> = emptySet(),
     early: Boolean = false,
+    /** Motor NNTP ligado (provedor e indexador). A escolha antecipada espera o indexador em vez de pegar a Usenet do debrid. */
+    nntpActive: Boolean = false,
     allow: (Int) -> Boolean = { true },
 ): Int {
     fun qualityScore(s: SourceFacts) = when {
@@ -241,12 +251,21 @@ fun bestIndex(
         s.lang.isBlank() -> 1
         else -> 2
     }
+    val hasNntp = list.any { it.nntp }
+    // A troca põe o addon da fonte que caiu em failedAddons, e o addon da NNTP é o indexador. Indexador NNTP ali é falha NNTP.
+    val afterNntp = list.any { it.nntp && it.addon in failedAddons }
     val byKey = compareBy<SourceFacts>(
+        // Falhou NNTP, outra NNTP (outro indexador ou release) vem antes de qualquer outra.
+        { if (afterNntp && !it.nntp) 1 else 0 },
         ::qualityScore,
         ::audioScore,
         { if (it.url == preferUrl) 0 else 1 },
         { if (it.addon in failedAddons) 1 else 0 },
-        { if (it.debrid >= 2 || (it.probe != null && it.probe.ms <= 2500)) 0 else if (it.p2p || it.isUsenet) 2 else 1 },
+        // NNTP toca direto do provedor, pronta como torrent que o debrid já tem.
+        { if (it.nntp || it.debrid >= 2 || (it.probe != null && it.probe.ms <= 2500)) 0 else if (it.p2p || it.isUsenet) 2 else 1 },
+        // Atalho de propósito (ponytail). Release igual não tem chave confiável (NZB e arquivo do addon têm nome e tamanho
+        // diferentes), então com NNTP na lista a Usenet do debrid fica atrás de tudo que é tão rápido quanto ela.
+        { if (hasNntp && it.debridUsenet) 1 else 0 },
         { if (preferredAddon.isNotBlank() && it.addon.equals(preferredAddon, true)) 0 else 1 },
         { if (preferredQuality > 0 && it.rank == preferredQuality) 0 else 1 },
         { if (it.p2p && it.rank > 1080) -1 else -it.rank },
@@ -256,7 +275,9 @@ fun bestIndex(
     return list.indices.asSequence().filter { i ->
         val s = list[i]
         !s.dead && !s.wrongTitle && allow(i) &&
-            (!early || (qualityScore(s) == 0 && audioScore(s) == 0 && (!s.p2p && !s.isUsenet || s.debrid >= 2)))
+            // Depois de falha NNTP o NZB não vai ao debrid. Com o motor ativo, a escolha antecipada espera o indexador responder.
+            !(s.debridUsenet && (afterNntp || (early && nntpActive))) &&
+            (!early || (qualityScore(s) == 0 && audioScore(s) == 0 && (s.nntp || !s.p2p && !s.isUsenet || s.debrid >= 2)))
     }.minWithOrNull { i, j -> byKey.compare(list[i], list[j]) } ?: -1
 }
 

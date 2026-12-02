@@ -19,4 +19,15 @@ class BackupPublicSafeTest {
         assertFalse(AppBackupRepository.publicSafe(base.replace("\"pass\":\"\"", "\"pass\":\"segredo\"")))
 
     @Test fun jsonQuebradoNaoPode() = assertFalse(AppBackupRepository.publicSafe("{nao é json"))
+
+    private val usenet = """{"format":"jotv.backup","version":2,"usenet":{"servers":[{"host":"news.test","port":563}],"indexers":[{"name":"Idx","url":"https://idx.test"}]}}"""
+
+    @Test fun usenetSemSegredoPode() = assertTrue(AppBackupRepository.publicSafe(usenet))
+
+    @Test fun senhaDeUsenetNaoPode() {
+        assertFalse(AppBackupRepository.publicSafe(usenet.replace("\"port\":563", "\"port\":563,\"password\":\"segredo\"")))
+        assertFalse(AppBackupRepository.publicSafe(usenet.replace("\"port\":563", "\"port\":563,\"user\":\"ana\"")))
+        assertFalse(AppBackupRepository.publicSafe(usenet.replace("\"url\":\"https://idx.test\"", "\"url\":\"https://idx.test\",\"apiKey\":\"k\"")))
+        assertFalse(AppBackupRepository.publicSafe(usenet.replace("https://idx.test", "https://idx.test/api?apikey=k")))
+    }
 }

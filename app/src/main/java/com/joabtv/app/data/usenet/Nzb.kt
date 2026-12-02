@@ -102,9 +102,13 @@ object NzbParser {
         return subject.trim()
     }
 
+    /** Arquivos que acompanham o lançamento e nunca são o vídeo. Ficam de fora sem buscar nada deles. */
+    private val JUNK = setOf("par2", "nfo", "sfv", "srr", "srs", "nzb", "txt", "jpg", "jpeg", "png", "url", "md5")
+
     private fun ext(name: String) = name.substringAfterLast('.', "").lowercase()
     fun isVideo(name: String) = ext(name) in VIDEO
     fun isRarVolume(name: String) = ext(name) == "rar" || OLD_VOLUME.matches(ext(name))
+    fun isJunk(name: String) = ext(name) in JUNK
 
     /** Nome do conjunto sem a parte do volume, para separar dois RARs no mesmo NZB. */
     private fun rarBase(name: String): String =
@@ -125,7 +129,10 @@ object NzbParser {
      * Escolhe o que tocar. Vale o maior entre o vídeo solto e o conjunto de RAR, assim a amostra (sample) perde
      * para o lançamento inteiro. par2, nfo, sfv e o resto ficam de fora.
      */
-    fun pick(files: List<NzbFile>): NzbPick {
+    fun pick(files: List<NzbFile>): NzbPick = pickByName(files) ?: throw UsenetException("Nenhum vídeo neste NZB")
+
+    /** Igual ao [pick], mas sem nome de vídeo nem de RAR devolve null. Aí o motor olha o conteúdo (NZB ofuscado). */
+    fun pickByName(files: List<NzbFile>): NzbPick? {
         val video = files.filter { isVideo(it.name) && !it.name.contains("sample", true) }.maxByOrNull { it.bytes }
             ?: files.filter { isVideo(it.name) }.maxByOrNull { it.bytes }
         val rarSet = files.filter { isRarVolume(it.name) }.groupBy { rarBase(it.name) }.values
@@ -135,7 +142,35 @@ object NzbParser {
         return when {
             rarSet != null && rarBytes > (video?.bytes ?: 0L) -> NzbPick.Rar(rarSet)
             video != null -> NzbPick.Direct(video)
-            else -> throw UsenetException("Nenhum vídeo neste NZB")
+            else -> null
         }
     }
+}
+
+/**
+ * Tipo do arquivo pelos primeiros bytes, para NZB com nome ofuscado (sequência aleatória, sem extensão ou .bin).
+ * Devolve a extensão de vídeo, "rar", ou null para o resto (par2, nfo, lixo).
+ */
+object Sniff {
+    fun kind(h: ByteArray): String? = when {
+        RarReader.isRar(h) -> "rar"
+        h.has(0, 0x1A, 0x45, 0xDF, 0xA3) -> "mkv" // EBML, vale para Matroska e WebM
+        h.has(4, 'f'.code, 't'.code, 'y'.code, 'p'.code) -> "mp4" // MP4 e MOV
+        h.has(0, 'R'.code, 'I'.code, 'F'.code, 'F'.code) && h.has(8, 'A'.code, 'V'.code, 'I'.code, ' '.code) -> "avi"
+        packets(h, 0, 188) -> "ts"
+        packets(h, 4, 192) -> "m2ts" // Blu-ray, 4 bytes de relógio antes de cada pacote
+        else -> null
+    }
+
+    /** Extensão detectada no fim do nome quando ele não tem uma de vídeo. O player e o Content-Type usam o nome. */
+    fun named(name: String, h: ByteArray): String {
+        if (NzbParser.isVideo(name)) return name
+        val k = kind(h)?.takeIf { it != "rar" } ?: return name
+        return "$name.$k"
+    }
+
+    private fun ByteArray.has(at: Int, vararg b: Int) = size >= at + b.size && b.indices.all { (this[at + it].toInt() and 0xFF) == b[it] }
+
+    /** Byte de sincronia 0x47 no começo de 4 pacotes seguidos. Ao acaso isso sai uma vez em 4 bilhões. */
+    private fun packets(h: ByteArray, first: Int, stride: Int) = h.size > first + 3 * stride && (0..3).all { h[first + it * stride] == 0x47.toByte() }
 }

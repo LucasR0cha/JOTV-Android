@@ -25,7 +25,7 @@ class UsenetMedia(val name: String, val source: ByteSource) {
  */
 class UsenetEngine(
     servers: List<UsenetServer>,
-    cacheBytes: Long = 64L * 1024 * 1024,
+    cacheBytes: Long = cacheBytesFor(Runtime.getRuntime().maxMemory()),
     private val readAhead: Int = 8,
     timeoutMs: Int = 20_000,
 ) : Closeable {
@@ -38,7 +38,7 @@ class UsenetEngine(
     fun open(nzb: InputStream): UsenetMedia = open(NzbParser.parse(nzb))
 
     fun open(files: List<NzbFile>): UsenetMedia = try {
-        openPick(NzbParser.pick(files))
+        NzbParser.pickByName(files)?.let(::openPick) ?: openObfuscated(files)
     } catch (e: RuntimeException) {
         // Cabeçalho corrompido não pode escapar como erro de programa.
         throw UsenetException("Lançamento com formato inválido", e)
@@ -46,18 +46,84 @@ class UsenetEngine(
 
     private fun openPick(pick: NzbPick): UsenetMedia = when (pick) {
         is NzbPick.Direct -> SegmentedFile.open(cache, pick.file, readAhead).let { UsenetMedia(pick.file.name, it) }
-        is NzbPick.Rar -> {
-            // O primeiro artigo de cada volume tem os cabeçalhos do RAR e o tamanho das partes. Todos de uma vez.
-            cache.prefetch(pick.volumes.mapNotNull { it.segments.firstOrNull()?.messageId })
-            val volumes = pick.volumes.map { SegmentedFile.open(cache, it, readAhead) }
-            val inner = RarReader.open(volumes)
-            UsenetMedia(inner.name, inner)
+        is NzbPick.Rar -> openRar(openAll(pick.volumes))
+    }
+
+    private fun openRar(volumes: List<SegmentedFile>): UsenetMedia {
+        val inner = RarReader.open(volumes)
+        // Dentro do RAR o nome também pode vir sem extensão. O começo do vídeo diz qual é.
+        val name = if (NzbParser.isVideo(inner.name)) inner.name else Sniff.named(inner.name, inner.readFully(0, 1024))
+        return UsenetMedia(name, inner)
+    }
+
+    private fun firsts(files: List<NzbFile>) = files.mapNotNull { it.segments.firstOrNull()?.messageId }
+
+    /** Abre em lotes. O primeiro artigo de cada lote vem em paralelo, e lote pequeno não expulsa o anterior do cache. */
+    private fun openAll(files: List<NzbFile>): List<SegmentedFile> = files.chunked(PROBE_BATCH).flatMap { chunk ->
+        cache.prefetch(firsts(chunk))
+        chunk.map { SegmentedFile.open(cache, it, readAhead) }
+    }
+
+    private class Probe(val file: NzbFile, val source: SegmentedFile)
+
+    /**
+     * NZB sem nome de vídeo nem de RAR, o normal de indexador que ofusca o lançamento. Olha o primeiro artigo dos
+     * maiores arquivos e reconhece pela assinatura. O maior primeiro, sozinho, porque quase sempre é o vídeo. Sem RAR
+     * entre os [PROBE_BATCH] seguintes a busca para. Com RAR olha o resto (até [MAX_PROBE]), porque o conjunto precisa
+     * de todos os volumes. Como no caminho pelo nome, vale o maior entre o vídeo solto e o conjunto de RAR.
+     */
+    private fun openObfuscated(files: List<NzbFile>): UsenetMedia {
+        val cands = files.filter { it.segments.isNotEmpty() && !NzbParser.isJunk(it.name) }
+            .sortedByDescending { it.bytes }.take(MAX_PROBE)
+        var left = cands.sumOf { it.bytes }
+        var video: Probe? = null
+        val rars = ArrayList<Probe>()
+        var probed = 0
+        var last: UsenetException? = null
+        for (batch in listOf(cands.take(1)) + cands.drop(1).chunked(PROBE_BATCH)) {
+            if (rars.isEmpty() && (probed > PROBE_BATCH || (video != null && video.file.bytes >= left))) break
+            cache.prefetch(firsts(batch))
+            for (f in batch) {
+                left -= f.bytes
+                probed++
+                val src = try {
+                    SegmentedFile.open(cache, f, readAhead)
+                } catch (e: UsenetException) {
+                    last = e // artigo sumido ou corrompido derruba só este candidato
+                    continue
+                }
+                val kind = Sniff.kind(src.head) ?: continue
+                if (kind == "rar") rars += Probe(f, src)
+                else if (video == null || f.bytes > video.file.bytes) video = Probe(f, src)
+            }
         }
+        val v = video
+        if (rars.isNotEmpty() && rars.sumOf { it.file.bytes } > (v?.file?.bytes ?: 0L)) {
+            // Ordem pelo cabeçalho de cada volume. Empate (os volumes do meio no RAR 4) fica na ordem do NZB.
+            val order = files.withIndex().associate { (i, f) -> f to i }
+            return openRar(rars.sortedWith(compareBy({ RarReader.volumeIndex(it.source.head) }, { order[it.file] })).map { it.source })
+        }
+        if (v != null) return UsenetMedia(Sniff.named(v.file.name, v.source.head), v.source)
+        throw last ?: UsenetException("Nenhum vídeo neste NZB")
     }
 
     override fun close() {
         cache.close()
         pool.close()
+    }
+
+    companion object {
+        /** Arquivos olhados por vez quando o nome não diz nada. */
+        const val PROBE_BATCH = 8
+        /** Teto de arquivos olhados num NZB ofuscado. Cada um custa um artigo, e 500 cobre um remux em volumes de 100 MB. */
+        const val MAX_PROBE = 500
+
+        /**
+         * Cache dos artigos pelo heap do app ([Runtime.maxMemory], o teto que dá OutOfMemoryError). Um oitavo dele, entre
+         * 16 e 64 MB. Heap de 192 MB (TV de 3 GB sem largeHeap) fica com 24 MB. O piso cabe a leitura adiantada (9 partes
+         * de uns 700 KB) com folga.
+         */
+        fun cacheBytesFor(heapBytes: Long): Long = (heapBytes / 8).coerceIn(16L shl 20, 64L shl 20)
     }
 }
 

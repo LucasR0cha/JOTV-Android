@@ -24,7 +24,7 @@ interface ByteSource {
  */
 class SegmentCache(
     private val pool: NntpPool,
-    private val maxBytes: Long = 64L * 1024 * 1024,
+    val maxBytes: Long = 64L * 1024 * 1024,
     threads: Int = pool.totalConnections,
 ) : Closeable {
     private val lru = LinkedHashMap<String, YEncPart>(64, 0.75f, true)
@@ -112,13 +112,22 @@ class SegmentedFile private constructor(
     private val ids: Array<String?>,
     private val partSize: Long,
     override val size: Long,
-    private val readAhead: Int,
+    readAhead: Int,
+    /** Começo do arquivo (até 16 KB). Serve a assinatura e os cabeçalhos do RAR sem segurar o artigo inteiro no cache. */
+    val head: ByteArray,
 ) : ByteSource {
     @Volatile private var lastIndex = -1
+    // A janela adiantada cabe em metade do cache, senão o que acabou de chegar expulsa o que ainda vai ser lido.
+    private val readAhead = minOf(readAhead.toLong(), cache.maxBytes / 2 / partSize).toInt().coerceAtLeast(1)
 
     override fun read(pos: Long, buf: ByteArray, off: Int, len: Int): Int {
         if (pos >= size) return -1
         if (len == 0) return 0
+        if (pos < head.size) {
+            val n = minOf(len, head.size - pos.toInt())
+            System.arraycopy(head, pos.toInt(), buf, off, n)
+            return n
+        }
         val idx = (pos / partSize).toInt()
         val inPart = (pos - idx * partSize).toInt()
         val window = (idx..minOf(idx + readAhead, ids.size - 1)).mapNotNull { ids[it] }
@@ -147,8 +156,11 @@ class SegmentedFile private constructor(
             val count = countL.toInt()
             val ids = arrayOfNulls<String>(count)
             file.segments.forEach { s -> if (s.number in 1..count) ids[s.number - 1] = s.messageId }
-            return SegmentedFile(cache, file.name, ids, partSize, p.totalSize, readAhead)
+            val head = if (p.begin == 0L) p.data.copyOf(minOf(HEAD_BYTES, p.data.size)) else ByteArray(0)
+            return SegmentedFile(cache, file.name, ids, partSize, p.totalSize, readAhead, head)
         }
+
+        const val HEAD_BYTES = 16 * 1024
     }
 }
 

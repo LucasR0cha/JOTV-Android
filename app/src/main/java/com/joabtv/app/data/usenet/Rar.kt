@@ -46,6 +46,36 @@ object RarReader {
 
     fun isRar(head: ByteArray) = head.startsWith(SIG4) || head.startsWith(SIG5)
 
+    /**
+     * Posição do volume no conjunto pelo começo dele, para RAR com nome ofuscado. O RAR 5 grava o número no cabeçalho
+     * principal (o primeiro volume não tem o campo e vale 0). O RAR 4 só diz qual é o primeiro (flag de primeiro volume
+     * ou arquivo sem a flag de continuação), que vale 0, e os outros valem 1 e ficam na ordem do NZB.
+     */
+    fun volumeIndex(head: ByteArray): Long = try {
+        when {
+            head.startsWith(SIG5) -> {
+                val r = VReader(head, 8 + 4) // depois da assinatura e do CRC
+                r.vint() // tamanho do cabeçalho
+                val type = r.vint()
+                val flags = r.vint()
+                if (flags and 0x01 != 0L) r.vint() // área extra
+                if (flags and 0x02 != 0L) r.vint() // área de dados
+                if (type == 1L && r.vint() and 0x02 != 0L) r.vint() else 0L
+            }
+            head.startsWith(SIG4) -> {
+                val mainFlags = u16(head, 10)
+                val next = 7 + u16(head, 12)
+                val firstFile = head.size >= next + 5 && head[next + 2] == 0x74.toByte() && u16(head, next + 3) and 0x01 == 0
+                if (mainFlags and 0x0100 != 0 || firstFile) 0L else 1L
+            }
+            else -> Long.MAX_VALUE
+        }
+    } catch (e: UsenetException) {
+        Long.MAX_VALUE
+    } catch (e: IndexOutOfBoundsException) {
+        Long.MAX_VALUE
+    }
+
     /** [volumes] em ordem. Lança [RarCompressedException] ou [RarEncryptedException] quando não dá para tocar. */
     fun open(volumes: List<ByteSource>): RarStoredFile {
         if (volumes.isEmpty()) throw UsenetException("RAR sem volumes")

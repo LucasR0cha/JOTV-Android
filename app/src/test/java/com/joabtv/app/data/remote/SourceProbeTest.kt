@@ -151,6 +151,55 @@ class SourceProbeTest {
         assertEquals(-1, bestIndex(list) { it == 2 })
     }
 
+    // ── Usenet direto (NNTP) contra Usenet pelo debrid ──
+    private fun nntp(id: String) = "nntp://nzb/" + java.net.URLEncoder.encode("https://idx-$id.test/getnzb/$id.nzb?r=X", "UTF-8")
+    private val release = "Filme.2024.1080p.WEB-DL.DDP5.1.x264-GRP"
+    // O mesmo release vindo do AIOStreams pelo TorBox, marcado como pronto (⚡). O link é do AIOStreams e manda o NZB ao TorBox.
+    private val torbox = SourceFacts("https://aio.test/playback/tb/1", "AIOStreams", "[TB⚡] Usenet 1080p\n$release", 1080, debrid = 2)
+
+    @Test fun nntpVenceUsenetDoTorBoxDoMesmoRelease() {
+        // "Debrid apenas com cache" ligado deixa o TorBox pronto passar. Mesmo assim o NNTP do mesmo release vem antes.
+        assertEquals(1, bestIndex(listOf(torbox, SourceFacts(nntp("a"), "Usenet · A", release, 1080))))
+    }
+
+    @Test fun depoisDeFalhaNntpOutraNntpAntesDeQualquerOutra() {
+        // O player põe o addon da fonte que caiu em failedAddons e tira as tentadas pelo allow.
+        val list = listOf(
+            SourceFacts(nntp("a"), "Usenet · A", release, 1080),
+            torbox,
+            SourceFacts("magnet:?xt=urn:btih:c", "Torrentio", "🌐 1080p · 👤 900", 1080, debrid = 2),
+            SourceFacts(nntp("b"), "Usenet · B", "Filme.2024.720p.WEB-DL", 720),
+        )
+        assertEquals(3, bestIndex(list, failedAddons = setOf("Usenet · A")) { it != 0 })
+        // Antes até do limite de qualidade. O torrent pronto em 1080p perde para a NNTP em 4K com limite de 1080p.
+        val capped = list.dropLast(1) + SourceFacts(nntp("b"), "Usenet · B", "Filme.2024.2160p.WEB-DL", 2160)
+        assertEquals(3, bestIndex(capped, maxQuality = 1080, failedAddons = setOf("Usenet · A")) { it != 0 })
+    }
+
+    @Test fun depoisDeFalhaNntpNuncaMandaNzbAoDebrid() {
+        val list = listOf(SourceFacts(nntp("a"), "Usenet · A", release, 1080), torbox, f("magnet:?xt=urn:btih:c", "Torrentio", "🌐 1080p · 👤 900", 1080))
+        // Sem outra NNTP, entra o torrent, nunca o NZB pelo TorBox.
+        assertEquals(2, bestIndex(list, failedAddons = setOf("Usenet · A")) { it != 0 })
+        assertEquals(-1, bestIndex(list.take(2), failedAddons = setOf("Usenet · A")) { it != 0 })
+        // Quem não usa o motor NNTP segue como antes, e o TorBox pronto entra depois de outra falha.
+        assertEquals(0, bestIndex(list.drop(1), failedAddons = setOf("Torrentio")) { it != 1 })
+    }
+
+    @Test fun motorNntpLigadoEsperaOIndexadorNaEscolhaAntecipada() {
+        // O TorBox do AIOStreams responde antes do indexador. Com o motor ligado a escolha antecipada não o pega.
+        assertEquals(-1, bestIndex(listOf(torbox), early = true, nntpActive = true))
+        assertEquals(1, bestIndex(listOf(torbox, SourceFacts(nntp("a"), "Usenet · A", release, 1080)), early = true, nntpActive = true))
+        // Sem o motor segue como antes.
+        assertEquals(0, bestIndex(listOf(torbox), early = true))
+    }
+
+    @Test fun usenetDoDebridReconhecidaPeloTipoDoAddon() {
+        // Nome sem a palavra Usenet. O addon marcou kind "usenet" (📰 no nome ou nzbUrl).
+        val aio = SourceFacts("https://aio.test/playback/tb/2", "AIOStreams", "📰 [TB⚡] 1080p", 1080, debrid = 2, kind = "usenet")
+        assertEquals(1, bestIndex(listOf(aio, SourceFacts(nntp("a"), "Usenet · A", release, 1080))))
+        assertEquals(-1, bestIndex(listOf(SourceFacts(nntp("a"), "Usenet · A", release, 1080), aio), failedAddons = setOf("Usenet · A")) { it != 0 })
+    }
+
     // ── Selos do pôster (mesmas regras do webOS) ──
 
     @Test fun resolucaoSoPorPalavraInteira() {

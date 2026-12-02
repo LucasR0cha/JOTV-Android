@@ -240,6 +240,111 @@ class UsenetEngineTest {
         }
     }
 
+    // ── NZB ofuscado ───────────────────────────────────────────────────────────
+
+    private val ebml = byteArrayOf(0x1A, 0x45, 0xDF.toByte(), 0xA3.toByte())
+
+    @Test fun `assinatura reconhece cada formato e deixa par2 e lixo de fora`() {
+        val tail = bytes(2_000)
+        fun at(off: Int, vararg b: Int) = tail.copyOf().also { t -> b.forEachIndexed { i, v -> t[off + i] = v.toByte() } }
+        assertEquals("mkv", Sniff.kind(ebml + tail))
+        assertEquals("mp4", Sniff.kind(at(4, 'f'.code, 't'.code, 'y'.code, 'p'.code)))
+        assertEquals("avi", Sniff.kind(at(0, 'R'.code, 'I'.code, 'F'.code, 'F'.code).also { t -> "AVI ".forEachIndexed { i, c -> t[8 + i] = c.code.toByte() } }))
+        assertEquals("ts", Sniff.kind(tail.copyOf().also { t -> (0..3).forEach { t[it * 188] = 0x47 } }))
+        assertEquals("m2ts", Sniff.kind(tail.copyOf().also { t -> (0..3).forEach { t[4 + it * 192] = 0x47 } }))
+        assertEquals(null, Sniff.kind(tail.copyOf().also { t -> (0..2).forEach { t[it * 188] = 0x47 } }))
+        assertEquals("rar", Sniff.kind(rarSet("a.mkv", tail, 2, rar5 = true)[0]))
+        assertEquals("rar", Sniff.kind(rarSet("a.mkv", tail, 2, rar5 = false)[0]))
+        assertEquals(null, Sniff.kind("PAR2\u0000PKT".toByteArray() + tail))
+        assertEquals(null, Sniff.kind(tail))
+        assertEquals(null, Sniff.kind(ByteArray(0)))
+        assertEquals("x9y8.mkv", Sniff.named("x9y8", ebml + tail))
+        assertEquals("Filme.mp4", Sniff.named("Filme.mp4", ebml + tail))
+        assertEquals("x9y8", Sniff.named("x9y8", tail))
+        val five = rarSet("a.mkv", tail, 3, rar5 = true)
+        assertEquals(listOf(0L, 1L, 2L), five.map(RarReader::volumeIndex))
+        val four = rarSet("a.mkv", tail, 3, rar5 = false)
+        assertEquals(listOf(0L, 1L, 1L), four.map(RarReader::volumeIndex))
+    }
+
+    @Test fun `nzb ofuscado com video solto e achado pela assinatura sem buscar par2 nem nfo`() {
+        val video = ebml + bytes(30_000, seed = 9)
+        val (file, arts) = article("a8f7d6e5c4b3", video, 4_000)
+        val par2 = article("a8f7d6e5c4b3.vol00+01.par2", bytes(9_000), 4_000, prefix = "par")
+        val nfo = article("a8f7d6e5c4b3.nfo", bytes(500), 4_000, prefix = "nfo")
+        // Maior que o vídeo e com o artigo sumido do provedor. É pulado sem derrubar a abertura.
+        val gone = NzbFile("\"zz11yy22\" yEnc (1/1)", "zz11yy22", emptyList(), listOf(NzbSegment(1, 900_000, "sumiu@teste")))
+        FakeNntp(arts + par2.second + nfo.second).use { srv ->
+            UsenetEngine(listOf(srv.server(connections = 4))).use { eng ->
+                val media = eng.open(listOf(par2.first, nfo.first, file, gone))
+                assertEquals("a8f7d6e5c4b3.mkv", media.name)
+                assertEquals("só o artigo sumido e o primeiro do vídeo", 2, srv.bodyCalls.get())
+                assertArrayEquals(video, media.source.all())
+            }
+        }
+        FakeNntp(arts).use { srv ->
+            UsenetEngine(listOf(srv.server())).use { eng ->
+                // O nome sozinho não diz nada, e o vídeo é maior que todo o resto. Um artigo basta.
+                eng.open(listOf(file, par2.first, nfo.first))
+                assertEquals(1, srv.bodyCalls.get())
+            }
+        }
+    }
+
+    @Test fun `rar 5 ofuscado em volumes fora de ordem`() {
+        val video = bytes(40_000, seed = 3)
+        val vols = rarSet("pasta/Filme.mkv", video, 4, rar5 = true)
+        val arts = HashMap<String, ByteArray>()
+        val files = vols.mapIndexed { i, v ->
+            val (f, a) = article("q${i}w8e7r6t5y4", v, 4_000)
+            arts += a
+            f
+        }
+        val par2 = article("q0w8e7r6t5y4.par2", bytes(3_000), 4_000, prefix = "par")
+        FakeNntp(arts + par2.second).use { srv ->
+            UsenetEngine(listOf(srv.server(connections = 4))).use { eng ->
+                val media = eng.open(listOf(files[2], par2.first, files[0], files[3], files[1]))
+                assertEquals("pasta/Filme.mkv", media.name)
+                assertArrayEquals(video, media.source.all())
+            }
+        }
+    }
+
+    @Test fun `rar 4 ofuscado com o primeiro volume fora do lugar e nome de dentro sem extensao`() {
+        val video = ebml + bytes(12_000, seed = 5)
+        val vols = rarSet("k3j4h5g6", video, 3, rar5 = false)
+        val arts = HashMap<String, ByteArray>()
+        val files = vols.mapIndexed { i, v ->
+            val (f, a) = article("p${i}o9i8u7", v, 2_000)
+            arts += a
+            f
+        }
+        FakeNntp(arts).use { srv ->
+            UsenetEngine(listOf(srv.server(connections = 4))).use { eng ->
+                // O primeiro volume aparece no meio. Os outros seguem a ordem do NZB.
+                val media = eng.open(listOf(files[1], files[0], files[2]))
+                assertEquals("k3j4h5g6.mkv", media.name)
+                assertArrayEquals(video, media.source.all())
+            }
+        }
+    }
+
+    @Test fun `nzb ofuscado so com lixo para no teto e diz que nao tem video`() {
+        val arts = HashMap<String, ByteArray>()
+        val files = (0 until 20).map { i ->
+            val (f, a) = article("lixo$i", bytes(5_000 + i * 100, seed = i), 4_000)
+            arts += a
+            f
+        }
+        FakeNntp(arts).use { srv ->
+            UsenetEngine(listOf(srv.server(connections = 4))).use { eng ->
+                val e = assertThrows<UsenetException> { eng.open(files) }
+                assertEquals("Nenhum vídeo neste NZB", e.message)
+                assertTrue("olhou ${srv.bodyCalls.get()} arquivos", srv.bodyCalls.get() <= 1 + UsenetEngine.PROBE_BATCH)
+            }
+        }
+    }
+
     @Test fun `parte faltando no servidor vira erro de leitura`() {
         val (file, arts) = article("x.mkv", bytes(9_000), 3_000)
         FakeNntp(arts - file.segments[1].messageId).use { srv ->

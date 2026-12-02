@@ -1,0 +1,28 @@
+{
+  "format": "jotv.backup",
+  "version": 2,
+  "exportedAt": 1764633600000,
+  "platform": "android",
+  "profile": { "id": "main", "name": "Principal" },
+  "usenet": {
+    "servers": [
+      { "host": "news.provedor.test", "port": 563, "tls": true, "connections": 20, "enabled": true },
+      { "host": "reserva.provedor.test", "port": 119, "tls": false, "connections": 8, "enabled": false }
+    ],
+    "indexers": [
+      { "name": "Indexador", "url": "https://idx.exemplo.test/api", "enabled": true }
+    ],
+    "userAgent": "Mozilla/5.0 Teste"
+  },
+  "secrets": {
+    "usenet": {
+      "servers": [
+        { "host": "news.provedor.test", "port": 563, "user": "ana", "password": "senha-falsa" },
+        { "host": "reserva.provedor.test", "port": 119, "user": "ana2", "password": "outra-falsa" }
+      ],
+      "indexers": [
+        { "url": "https://idx.exemplo.test/api", "apiKey": "chave-falsa" }
+      ]
+    }
+  }
+}

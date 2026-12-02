@@ -1095,7 +1095,7 @@ internal fun SourceList(
     val groups = remember(rawGroups, ranks) { byAddon(rawGroups, ranks) }
     val byUrl = remember(facts) { facts.associateBy { it.url } }
     fun fact(s: com.joabtv.app.data.remote.StremioStream) = byUrl[s.url]?.copy(addon = s.addon, label = s.releaseText.ifBlank { s.label })
-        ?: com.joabtv.app.data.remote.SourceFacts(s.url, s.addon, s.releaseText.ifBlank { s.label }, s.qualityRank)
+        ?: com.joabtv.app.data.remote.SourceFacts(s.url, s.addon, s.releaseText.ifBlank { s.label }, s.qualityRank, kind = s.kind)
     fun wrong(g: ReleaseGroup) = g.members.all { fact(it).wrongTitle }
     // Contagens e filtros só refazem quando o dado muda, não a cada recomposição.
     val wrongCount = remember(groups, byUrl) { groups.count(::wrong) }

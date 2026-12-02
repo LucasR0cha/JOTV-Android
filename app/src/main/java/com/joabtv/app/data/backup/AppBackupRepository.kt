@@ -12,6 +12,12 @@ import com.joabtv.app.data.local.PlatformPrefs
 import com.joabtv.app.data.local.SubLangs
 import com.joabtv.app.data.plugins.PluginRepository
 import com.joabtv.app.data.repository.LibraryRepository
+import com.joabtv.app.data.live.LiveCredentials
+import com.joabtv.app.data.usenet.NewznabClient
+import com.joabtv.app.data.usenet.UsenetConfig
+import com.joabtv.app.data.usenet.UsenetConfigRepository
+import com.joabtv.app.data.usenet.UsenetIndexer
+import com.joabtv.app.data.usenet.UsenetServer
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -59,6 +65,7 @@ class AppBackupRepository @Inject constructor(
     private val debrid: DebridService,
     private val plugins: PluginRepository,
     private val live: com.joabtv.app.data.live.LiveTvRepository,
+    private val usenet: UsenetConfigRepository,
 ) {
 
     fun suggestedFilename(): String {
@@ -153,6 +160,9 @@ class AppBackupRepository @Inject constructor(
         // Versão 2. Fontes ao vivo e catálogo JOTV passaram a ser do perfil e vão com ele.
         root.put("live", live.exportBackupJson(includeSecrets))
         root.put("catalogOn", prefs.catalogOn)
+        // Usenet (NNTP) do perfil, no formato que a web também lê. Usuário, senha e chave só vão no bloco de chaves.
+        val usenetCfg = usenet.config.value
+        usenetPublic(usenetCfg)?.let { root.put("usenet", it) }
 
         val app = prefs.appearance
         root.put("prefs", JSONObject().apply {
@@ -184,6 +194,7 @@ class AppBackupRepository @Inject constructor(
                 put("trakt", traktObj ?: JSONObject.NULL)
                 put("trackers", trackersObj)
                 put("debrid", debrid.exportBackupJson())
+                usenetSecrets(usenetCfg)?.let { put("usenet", it) }
             })
         }
 
@@ -219,6 +230,7 @@ class AppBackupRepository @Inject constructor(
             sec.optString("tmdbKey").isNotBlank() ||
                 sec.optJSONObject("trakt")?.optString("access_token")?.isNotBlank() == true ||
                 (sec.optJSONObject("debrid")?.optJSONArray("accounts")?.length() ?: 0) > 0 ||
+                sec.optJSONObject("usenet")?.let { (it.optJSONArray("servers")?.length() ?: 0) + (it.optJSONArray("indexers")?.length() ?: 0) > 0 } == true ||
                 hasAnyTrackerKey(sec.optJSONObject("trackers"))
             )
 
@@ -252,7 +264,8 @@ class AppBackupRepository @Inject constructor(
                     if (root.has("addons")) add(com.joabtv.app.data.local.ProfileCategory.ADDONS)
                     if (root.has("collections") || root.has("homeCatalogs") || root.has("homeLayout") || root.has("catalogOn")) add(com.joabtv.app.data.local.ProfileCategory.CATALOG)
                     if (root.has("live")) add(com.joabtv.app.data.local.ProfileCategory.LIVE)
-                    if (restoreSecrets && root.optJSONObject("secrets")?.has("debrid") == true) add(com.joabtv.app.data.local.ProfileCategory.DEBRID)
+                    // A Usenet mora no espaço do debrid do perfil.
+                    if (restoreSecrets && root.optJSONObject("secrets")?.has("debrid") == true || root.optJSONObject("usenet") != null) add(com.joabtv.app.data.local.ProfileCategory.DEBRID)
                     if (root.optJSONObject("plugins")?.optJSONArray("repos") != null) add(com.joabtv.app.data.local.ProfileCategory.PLUGINS)
                 }
                 prefs.detachForWrite(profile, writes)
@@ -370,6 +383,10 @@ class AppBackupRepository @Inject constructor(
                 // Só a versão 2 traz estes. A 1 segue entrando sem eles.
                 root.optJSONObject("live")?.let { live.importBackupJson(it) }
                 if (root.has("catalogOn")) prefs.catalogOn = root.optBoolean("catalogOn", true)
+                root.optJSONObject("usenet")?.let { pub ->
+                    checkProfile()
+                    usenet.save(mergeUsenet(usenet.config.value, pub, if (restoreSecrets) root.optJSONObject("secrets")?.optJSONObject("usenet") else null))
+                }
 
                 root.optJSONObject("prefs")?.let { p ->
                     if (p.has("audio")) prefs.audioPref = p.optString("audio", prefs.audioPref)
@@ -495,15 +512,92 @@ class AppBackupRepository @Inject constructor(
 
     companion object {
         /**
-         * Backup que pode ir para uma pasta que outros apps leem. Sem o bloco de chaves (Trakt, debrid, trackers, TMDB) e sem
-         * senha de fonte ao vivo. JSON que não se lê também fica de fora.
+         * Backup que pode ir para uma pasta que outros apps leem. Sem o bloco de chaves (Trakt, debrid, trackers, TMDB, Usenet),
+         * sem senha de fonte ao vivo e sem usuário, senha ou chave da Usenet fora dele. JSON que não se lê também fica de fora.
          */
         fun publicSafe(content: String): Boolean = runCatching {
             val root = JSONObject(content)
             if (root.has("secrets")) return@runCatching false
+            root.optJSONObject("usenet")?.let { u ->
+                val servers = u.optJSONArray("servers") ?: JSONArray()
+                val indexers = u.optJSONArray("indexers") ?: JSONArray()
+                if ((0 until servers.length()).any { i -> servers.optJSONObject(i)?.let { s -> SERVER_SECRETS.any { s.optString(it).isNotEmpty() } } == true }) return@runCatching false
+                if ((0 until indexers.length()).any { i ->
+                        indexers.optJSONObject(i)?.let { x -> INDEXER_SECRETS.any { x.optString(it).isNotEmpty() } || LiveCredentials.strip(x.optString("url")) != x.optString("url") } == true
+                    }) return@runCatching false
+            }
             val sources = root.optJSONObject("live")?.optJSONArray("sources") ?: return@runCatching true
             (0 until sources.length()).none { sources.optJSONObject(it)?.optString("pass").orEmpty().isNotEmpty() }
         }.getOrDefault(false)
+
+        // Campos de segredo da Usenet, no formato do backup e no interno (UsenetConfig.toJson).
+        private val SERVER_SECRETS = listOf("user", "password", "u", "pw")
+        private val INDEXER_SECRETS = listOf("apiKey", "k")
+
+        /** Usenet sem segredo, no formato que a web também lê (servidor, porta, TLS, conexões, nome e endereço do indexador). */
+        fun usenetPublic(c: UsenetConfig): JSONObject? {
+            if (c.servers.isEmpty() && c.indexers.isEmpty() && c.userAgent.isBlank()) return null
+            return JSONObject()
+                .put("servers", JSONArray(c.servers.map {
+                    JSONObject().put("host", it.host).put("port", it.port).put("tls", it.tls).put("connections", it.connections).put("enabled", it.enabled)
+                }))
+                .put("indexers", JSONArray(c.indexers.map { JSONObject().put("name", it.name).put("url", LiveCredentials.strip(it.url)).put("enabled", it.enabled) }))
+                .put("userAgent", c.userAgent)
+        }
+
+        /** Usuário e senha dos provedores e chave dos indexadores, na mesma ordem do bloco público, que é como a importação junta. */
+        fun usenetSecrets(c: UsenetConfig): JSONObject? {
+            if (c.servers.isEmpty() && c.indexers.isEmpty()) return null
+            return JSONObject()
+                .put("servers", JSONArray(c.servers.map { JSONObject().put("host", it.host).put("port", it.port).put("user", it.user).put("password", it.password) }))
+                .put("indexers", JSONArray(c.indexers.map { JSONObject().put("url", it.url).put("apiKey", it.apiKey) }))
+        }
+
+        private fun sameUrl(a: String, b: String) = LiveCredentials.strip(a).equals(LiveCredentials.strip(b), ignoreCase = true)
+
+        /**
+         * Usenet do backup sobre a do perfil. Soma o que falta e não apaga nada. Provedor igual (servidor e porta, e o mesmo usuário
+         * quando os dois têm) e indexador igual (endereço sem a chave) só ganham a senha ou a chave que faltava. Sem [sec] o que entra
+         * fica desligado, porque provedor sem senha e indexador sem chave só dariam erro.
+         */
+        fun mergeUsenet(cur: UsenetConfig, pub: JSONObject, sec: JSONObject?): UsenetConfig {
+            val servers = cur.servers.toMutableList()
+            val indexers = cur.indexers.toMutableList()
+            val ps = pub.optJSONArray("servers") ?: JSONArray()
+            for (i in 0 until ps.length()) {
+                val p = ps.optJSONObject(i) ?: continue
+                val host = p.optString("host").trim().take(253)
+                if (host.isEmpty()) continue
+                val port = p.optInt("port", 563).takeIf { it in 1..65535 } ?: 563
+                val k = sec?.optJSONArray("servers")?.optJSONObject(i)?.takeIf { it.optString("host") == host }
+                val user = k?.optString("user").orEmpty().take(200)
+                val password = k?.optString("password").orEmpty().take(200)
+                val same = servers.indexOfFirst { it.host.equals(host, true) && it.port == port && (user.isEmpty() || it.user.isEmpty() || it.user == user) }
+                if (same >= 0) {
+                    val s = servers[same]
+                    servers[same] = s.copy(user = s.user.ifEmpty { user }, password = s.password.ifEmpty { password })
+                    continue
+                }
+                servers += UsenetServer(host, port, p.optBoolean("tls", true), user, password, p.optInt("connections", 8).coerceIn(1, 50),
+                    servers.size, p.optBoolean("enabled", true) && k != null)
+            }
+            val pi = pub.optJSONArray("indexers") ?: JSONArray()
+            for (i in 0 until pi.length()) {
+                val p = pi.optJSONObject(i) ?: continue
+                val k = sec?.optJSONArray("indexers")?.optJSONObject(i)?.takeIf { sameUrl(it.optString("url"), p.optString("url")) }
+                val url = (k?.optString("url")?.takeIf { it.isNotBlank() } ?: p.optString("url")).trim().take(300)
+                if (!Regex("^https?://\\S+$", RegexOption.IGNORE_CASE).matches(url)) continue
+                val apiKey = k?.optString("apiKey").orEmpty().trim().take(200)
+                val same = indexers.indexOfFirst { sameUrl(it.url, url) }
+                if (same >= 0) {
+                    val x = indexers[same]
+                    if (x.apiKey.isEmpty() && apiKey.isNotEmpty()) indexers[same] = x.copy(apiKey = apiKey, url = url)
+                    continue
+                }
+                indexers += UsenetIndexer(p.optString("name").take(60).ifBlank { url.take(60) }, url, apiKey, p.optBoolean("enabled", true) && apiKey.isNotEmpty())
+            }
+            return UsenetConfig(servers, indexers, cur.userAgent.ifBlank { NewznabClient.cleanUserAgent(pub.optString("userAgent")) })
+        }
 
         const val FORMAT = "jotv.backup"
         /** 2 leva fontes ao vivo e o catálogo JOTV do perfil. O leitor aceita de 1 até esta. */

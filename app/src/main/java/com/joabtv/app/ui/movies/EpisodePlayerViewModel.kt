@@ -32,6 +32,8 @@ class EpisodePlayerViewModel @Inject constructor(
 
     /** Abre a fonte NNTP direto no provedor Usenet. */
     suspend fun openUsenet(url: String) = usenet.open(url)
+    /** Motor NNTP com provedor e indexador ligados. A escolha automática espera o indexador em vez da Usenet do debrid. */
+    fun usenetActive() = usenet.active()
 
     suspend fun skipSegments(tmdbId: Int, title: String, type: String, season: Int, episode: Int, durationSec: Double): com.joabtv.app.data.remote.SkipSegments {
         val imdb = imdbId(tmdbId, type).orEmpty()

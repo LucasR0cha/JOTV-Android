@@ -3,7 +3,6 @@ package com.joabtv.app.ui.settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -20,7 +19,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -29,6 +30,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.joabtv.app.data.usenet.NewznabClient
 import com.joabtv.app.data.usenet.NntpConnection
 import com.joabtv.app.data.usenet.UsenetConfigRepository
 import com.joabtv.app.data.usenet.UsenetIndexer
@@ -50,6 +52,7 @@ class UsenetViewModel @Inject constructor(private val repo: UsenetConfigReposito
     data class Ui(val busy: String? = null, val message: String? = null)
     private val _ui = MutableStateFlow(Ui())
     val ui = _ui.asStateFlow()
+    private val newznab by lazy { NewznabClient(com.joabtv.app.data.remote.AppDns.mediaClient) { repo.config.value.userAgent } }
 
     private fun put(change: (com.joabtv.app.data.usenet.UsenetConfig) -> com.joabtv.app.data.usenet.UsenetConfig, done: String) {
         if (_ui.value.busy != null) return
@@ -64,9 +67,10 @@ class UsenetViewModel @Inject constructor(private val repo: UsenetConfigReposito
     fun removeServer(i: Int) = put({ c -> c.copy(servers = c.servers.filterIndexed { j, _ -> j != i }) }, "Provedor removido.")
     fun toggleServer(i: Int) = put({ c -> c.copy(servers = c.servers.mapIndexed { j, s -> if (j == i) s.copy(enabled = !s.enabled) else s }) }, "Pronto.")
     fun addIndexer(x: UsenetIndexer) = put({ c -> c.copy(indexers = c.indexers + x) }, "Indexador salvo.")
-    fun setUserAgent(ua: String) = put({ c -> c.copy(userAgent = com.joabtv.app.data.usenet.NewznabClient.cleanUserAgent(ua)) },
+    fun setUserAgent(ua: String) = put({ c -> c.copy(userAgent = NewznabClient.cleanUserAgent(ua)) },
         if (ua.isBlank()) "Voltou ao user agent padrão." else "User agent salvo.")
     fun removeIndexer(i: Int) = put({ c -> c.copy(indexers = c.indexers.filterIndexed { j, _ -> j != i }) }, "Indexador removido.")
+    fun toggleIndexer(i: Int) = put({ c -> c.copy(indexers = c.indexers.mapIndexed { j, x -> if (j == i) x.copy(enabled = !x.enabled) else x }) }, "Pronto.")
 
     /** Conecta e faz o login no provedor, sem baixar nada. */
     fun test(s: UsenetServer) {
@@ -77,12 +81,29 @@ class UsenetViewModel @Inject constructor(private val repo: UsenetConfigReposito
             _ui.value = Ui(message = r.fold({ "Conectou em ${s.host} e o login foi aceito." }, { it.message ?: "Falha ao conectar em ${s.host}." }))
         }
     }
+
+    /** Uma busca no indexador por um filme conhecido. Confere endereço e chave sem baixar NZB. */
+    fun testIndexer(x: UsenetIndexer) {
+        if (_ui.value.busy != null) return
+        _ui.value = Ui(busy = "idx:${x.url}")
+        viewModelScope.launch {
+            val r = runCatching { withContext(Dispatchers.IO) { newznab.searchMovie(x, TEST_IMDB).size } }
+            _ui.value = Ui(message = r.fold({ "${x.name} aceitou a chave e achou $it resultados no filme de teste." },
+                { NewznabClient.redact(it.message).ifBlank { "Falha ao buscar em ${x.name}." } }))
+        }
+    }
+
+    private companion object {
+        /** Um Sonho de Liberdade. Todo indexador tem, então zero resultado é sinal de problema. */
+        const val TEST_IMDB = "tt0111161"
+    }
 }
 
 @Composable
 fun UsenetScreen(onBack: () -> Unit, vm: UsenetViewModel = hiltViewModel()) {
     val cfg by vm.config.collectAsStateWithLifecycle()
     val ui by vm.ui.collectAsStateWithLifecycle()
+    val tv = LocalIsTv.current
     var host by remember { mutableStateOf("") }
     var port by remember { mutableStateOf("563") }
     var tls by remember { mutableStateOf(true) }
@@ -94,10 +115,18 @@ fun UsenetScreen(onBack: () -> Unit, vm: UsenetViewModel = hiltViewModel()) {
     var idxKey by remember { mutableStateOf("") }
     var ua by remember(cfg.userAgent) { mutableStateOf(cfg.userAgent) }
     val saving = ui.busy == "save"
+    val free = ui.busy == null
+    // Remover tira da tela o botão que tinha o foco. Na TV o foco vai para o Salvar da mesma seção, senão o controle ficaria sem foco.
+    val saveServerFocus = remember { FocusRequester() }
+    val saveIndexerFocus = remember { FocusRequester() }
+    fun focusAfterRemove(target: FocusRequester) { if (tv) runCatching { target.requestFocus() } }
+    // Na TV o Salvar ocupa a largura toda. A busca de foco do Compose mede pelo centro, e o botão estreito à esquerda perdia
+    // para a linha larga logo abaixo (o foco pulava do campo Senha direto para os indexadores e voltava para a Senha).
+    fun saveModifier(target: FocusRequester) = if (tv) Modifier.fillMaxWidth().focusRequester(target) else Modifier
 
     Column(Modifier.fillMaxSize().background(Background).topInsetsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = pagePadding(), vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (!LocalIsTv.current) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar", tint = TextPrimary) }
+            if (!tv) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar", tint = TextPrimary) }
             PageHeader("Usenet (NNTP)", Modifier.weight(1f), sub = "Toca direto do seu provedor Usenet, sem debrid. Precisa de um provedor e de um indexador Newznab.")
         }
         val summary: @Composable () -> Unit = {
@@ -108,31 +137,25 @@ fun UsenetScreen(onBack: () -> Unit, vm: UsenetViewModel = hiltViewModel()) {
                 Text("2. Cadastre o indexador com o endereço e a chave da API.", color = TextSecondary, fontSize = 13.sp)
                 Text("3. Abra um filme ou episódio. As fontes aparecem com o selo NNTP.", color = TextSecondary, fontSize = 13.sp)
                 Spacer(Modifier.height(8.dp))
-                Text("Lançamento em RAR compactado ou com senha não toca direto. A senha fica só neste aparelho.", color = TextTertiary, fontSize = 12.sp)
+                Text("Lançamento em RAR compactado ou com senha não toca direto.", color = TextTertiary, fontSize = 12.sp)
+                Text("Para levar à TV, use o backup com Incluir chaves e sessões. Sem essa opção senha, usuário e chave ficam de fora.",
+                    color = TextTertiary, fontSize = 12.sp)
             }
         }
         ContentWithSummary(summary) { below ->
             LazyColumn(Modifier.fillMaxSize().padding(horizontal = pagePadding()), contentPadding = PaddingValues(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                item { SettingsSection("Provedores") }
-                items(cfg.servers.size) { i ->
+                // Chaves fixas. Sem elas o formulário mudava de posição quando um provedor entrava e o foco da TV se perdia.
+                item(key = "servers") { SettingsSection("Provedores") }
+                items(cfg.servers.size, key = { "server$it" }) { i ->
                     val s = cfg.servers[i]
-                    val testing = ui.busy == "test:${s.host}"
-                    SettingsRow(
-                        icon = Icons.Default.Storage, iconTint = if (s.enabled) Accent else TextTertiary,
-                        title = "${s.host}:${s.port}" + if (i > 0) " · reserva" else "",
+                    UsenetItem(
+                        Icons.Default.Storage, title = "${s.host}:${s.port}" + if (i > 0) " · reserva" else "",
                         sub = listOf(s.user, "${s.connections} conexões", if (s.tls) "TLS" else "sem TLS").filter { it.isNotBlank() }.joinToString(" · "),
-                        trailing = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                JoabButton(if (testing) "Testando…" else "Testar", { vm.test(s) }, icon = Icons.Default.NetworkCheck,
-                                    compact = true, busy = testing, enabled = ui.busy == null)
-                                IconButton(onClick = { vm.removeServer(i) }, enabled = ui.busy == null) { Icon(Icons.Default.Delete, "Remover", tint = TextSecondary) }
-                                Switch(checked = s.enabled, onCheckedChange = { vm.toggleServer(i) }, modifier = Modifier.focusProperties { canFocus = false })
-                            }
-                        },
-                        onClick = { vm.toggleServer(i) },
+                        on = s.enabled, testing = ui.busy == "test:${s.host}", free = free,
+                        onTest = { vm.test(s) }, onToggle = { vm.toggleServer(i) }, onRemove = { vm.removeServer(i); focusAfterRemove(saveServerFocus) },
                     )
                 }
-                item {
+                item(key = "serverForm") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(if (cfg.servers.isEmpty()) "Adicionar provedor" else "Adicionar provedor de reserva", color = TextPrimary, fontSize = 15.sp)
                         TvTextFieldGate(Modifier.fillMaxWidth()) { gate -> OutlinedTextField(host, { host = it.trim().take(253) }, label = { Text("Servidor (ex. news.provedor.com)") }, singleLine = true, modifier = gate) }
@@ -148,23 +171,23 @@ fun UsenetScreen(onBack: () -> Unit, vm: UsenetViewModel = hiltViewModel()) {
                         TvTextFieldGate(Modifier.fillMaxWidth()) { gate -> OutlinedTextField(pass, { pass = it.take(200) }, label = { Text("Senha") }, singleLine = true,
                             visualTransformation = PasswordVisualTransformation(), modifier = gate) }
                         val okServer = host.isNotBlank() && (port.toIntOrNull() ?: 0) in 1..65535
-                        JoabButton(if (saving) "Salvando…" else "Salvar provedor", {
+                        JoabButton("Salvar provedor", {
                             vm.addServer(UsenetServer(host = host, port = port.toInt(), tls = tls, user = user, password = pass,
                                 connections = (conns.toIntOrNull() ?: 8).coerceIn(1, 50)))
                             host = ""; user = ""; pass = ""
-                        }, icon = Icons.Default.Add, tone = ButtonTone.PRIMARY, compact = true, busy = saving, enabled = okServer && ui.busy == null)
+                        }, saveModifier(saveServerFocus), icon = Icons.Default.Add, tone = ButtonTone.PRIMARY, compact = true, busy = saving, enabled = okServer && free)
                     }
                 }
-                item { SettingsSection("Indexadores") }
-                items(cfg.indexers.size) { i ->
+                item(key = "indexers") { SettingsSection("Indexadores") }
+                items(cfg.indexers.size, key = { "indexer$it" }) { i ->
                     val x = cfg.indexers[i]
-                    SettingsRow(
-                        icon = Icons.Default.Search, iconTint = Accent, title = x.name, sub = x.url,
-                        trailing = { IconButton(onClick = { vm.removeIndexer(i) }, enabled = ui.busy == null) { Icon(Icons.Default.Delete, "Remover", tint = TextSecondary) } },
-                        onClick = {},
+                    UsenetItem(
+                        Icons.Default.Search, title = x.name, sub = NewznabClient.redact(x.url),
+                        on = x.enabled, testing = ui.busy == "idx:${x.url}", free = free,
+                        onTest = { vm.testIndexer(x) }, onToggle = { vm.toggleIndexer(i) }, onRemove = { vm.removeIndexer(i); focusAfterRemove(saveIndexerFocus) },
                     )
                 }
-                item {
+                item(key = "indexerForm") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Adicionar indexador Newznab", color = TextPrimary, fontSize = 15.sp)
                         TvTextFieldGate(Modifier.fillMaxWidth()) { gate -> OutlinedTextField(idxName, { idxName = it.take(60) }, label = { Text("Nome") }, singleLine = true, modifier = gate) }
@@ -172,27 +195,59 @@ fun UsenetScreen(onBack: () -> Unit, vm: UsenetViewModel = hiltViewModel()) {
                         TvTextFieldGate(Modifier.fillMaxWidth()) { gate -> OutlinedTextField(idxKey, { idxKey = it.trim().take(200) }, label = { Text("Chave da API") }, singleLine = true,
                             visualTransformation = PasswordVisualTransformation(), modifier = gate) }
                         val okIdx = idxName.isNotBlank() && idxUrl.startsWith("http") && idxKey.isNotBlank()
-                        JoabButton(if (saving) "Salvando…" else "Salvar indexador", {
+                        JoabButton("Salvar indexador", {
                             vm.addIndexer(UsenetIndexer(idxName, idxUrl, idxKey)); idxName = ""; idxUrl = ""; idxKey = ""
-                        }, icon = Icons.Default.Add, tone = ButtonTone.PRIMARY, compact = true, busy = saving, enabled = okIdx && ui.busy == null)
+                        }, saveModifier(saveIndexerFocus), icon = Icons.Default.Add, tone = ButtonTone.PRIMARY, compact = true, busy = saving, enabled = okIdx && free)
                     }
                 }
-                item { SettingsSection("Avançado") }
-                item {
+                item(key = "advanced") { SettingsSection("Avançado") }
+                item(key = "userAgent") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Alguns indexadores recusam o pedido sem um user agent de navegador. Vale para a busca e o download do NZB. Vazio usa o padrão do JOTV.",
                             color = TextSecondary, fontSize = 13.sp)
                         TvTextFieldGate(Modifier.fillMaxWidth()) { gate ->
                             OutlinedTextField(ua, { ua = it.take(200) }, label = { Text("User agent dos pedidos ao indexador") },
-                                placeholder = { Text(com.joabtv.app.data.usenet.NewznabClient.DEFAULT_USER_AGENT) }, singleLine = true, modifier = gate)
+                                placeholder = { Text(NewznabClient.DEFAULT_USER_AGENT) }, singleLine = true, modifier = gate)
                         }
-                        JoabButton(if (saving) "Salvando…" else "Salvar user agent", { vm.setUserAgent(ua) }, compact = true,
-                            busy = saving, enabled = ua != cfg.userAgent && ui.busy == null)
+                        JoabButton("Salvar user agent", { vm.setUserAgent(ua) }, if (tv) Modifier.fillMaxWidth() else Modifier, compact = true,
+                            busy = saving, enabled = ua != cfg.userAgent && free)
                     }
                 }
-                ui.message?.let { m -> item { Text(m, color = TextPrimary, fontSize = 13.sp) } }
-                below?.let { item { it() } }
+                ui.message?.let { m -> item(key = "message") { Text(m, color = TextPrimary, fontSize = 13.sp) } }
+                below?.let { item(key = "below") { it() } }
             }
         }
+    }
+}
+
+/**
+ * Provedor ou indexador com Testar, Ligar ou Desligar e Remover. A linha não recebe foco, senão o controle da TV nunca chegava
+ * nos botões dentro dela (a busca de foco do Compose não entra num filho do item focado). Na TV são três botões com anel de
+ * foco. No celular ficam o Testar, o interruptor e a lixeira, embaixo da linha para o nome não sumir na tela estreita.
+ */
+@Composable
+private fun UsenetItem(
+    icon: ImageVector, title: String, sub: String, on: Boolean, testing: Boolean, free: Boolean,
+    onTest: () -> Unit, onToggle: () -> Unit, onRemove: () -> Unit,
+) {
+    val tv = LocalIsTv.current
+    val actions: @Composable () -> Unit = {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            JoabButton("Testar", onTest, icon = Icons.Default.NetworkCheck, compact = true, busy = testing, busyLabel = "Testando…", enabled = free)
+            if (tv) {
+                // Tom neutro. O azul de ligado sumia no destaque da linha com o foco. O estado aparece no texto e no ícone da linha.
+                JoabButton(if (on) "Desligar" else "Ligar", onToggle, compact = true, enabled = free)
+                JoabButton("Remover", onRemove, icon = Icons.Default.Delete, compact = true, enabled = free)
+            } else {
+                Switch(checked = on, onCheckedChange = { onToggle() }, enabled = free)
+                IconButton(onClick = onRemove, enabled = free) { Icon(Icons.Default.Delete, "Remover", tint = TextSecondary) }
+            }
+        }
+    }
+    if (tv) {
+        SettingsRow(icon, title, sub = sub, iconTint = if (on) Accent else TextTertiary, trailing = actions)
+    } else Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SettingsRow(icon, title, sub = sub, iconTint = if (on) Accent else TextTertiary, trailing = null)
+        actions()
     }
 }

@@ -154,7 +154,7 @@ fun BackupDialog(
                 SettingsRow(
                     icon = if (includeSecrets) Icons.Default.CheckCircle else Icons.Default.Key,
                     title = "Incluir chaves e sessões",
-                    sub = if (includeSecrets) "Inclui Trakt, Debrid, Trackers e chave TMDB" else "Somente addons, histórico, lista, plugins e layout",
+                    sub = if (includeSecrets) "Inclui Trakt, Debrid, Usenet, Trackers e chave TMDB" else "Somente addons, histórico, lista, plugins e layout",
                     trailing = {
                         Switch(
                             checked = includeSecrets,

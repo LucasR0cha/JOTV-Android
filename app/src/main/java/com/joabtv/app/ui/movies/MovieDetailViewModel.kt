@@ -38,6 +38,7 @@ class MovieDetailViewModel @Inject constructor(
     private val trakt: com.joabtv.app.data.remote.TraktService,
     private val debrid: com.joabtv.app.data.debrid.DebridService,
     private val posterInfo: com.joabtv.app.data.local.PosterInfo,
+    private val usenet: com.joabtv.app.data.usenet.UsenetSources,
 ) : ViewModel() {
 
     // O app não testa as fontes sozinho. Abrir o link de uma fonte, até para medir (64 KB), faz addon com debrid
@@ -54,7 +55,7 @@ class MovieDetailViewModel @Inject constructor(
 
     /** Índice da fonte do Assistir dentro da lista exibida no detalhe. */
     fun bestSourceIndex(state: UiState, preferUrl: String, early: Boolean): Int =
-        com.joabtv.app.data.remote.bestIndex(state.movieFacts(), prefs.maxQuality, prefs.audioPref, preferUrl, early = early) { i ->
+        com.joabtv.app.data.remote.bestIndex(state.movieFacts(), prefs.maxQuality, prefs.audioPref, preferUrl, early = early, nntpActive = usenet.active()) { i ->
             val source = state.stremioStreams[i]
             debrid.allowsAutomatic(
                 source.url, source.nzbUrl.takeIf { it.isNotBlank() } ?: com.joabtv.app.data.remote.nzbLink(source.url),
@@ -157,6 +158,7 @@ class MovieDetailViewModel @Inject constructor(
                 wrongTitle = p != null && com.joabtv.app.data.remote.durationMismatch(runtime, p.sec),
                 // Torrent que o debrid tem pronto, ou link de debrid do addon marcado como pronto ([RD+], ⚡). Esse não é testado.
                 debrid = if (debridCached[it.url] == true || com.joabtv.app.data.debrid.DebridLinks.cachedTag(it.name)) 2 else 0,
+                kind = it.kind,
             )
         }
         fun movieFacts() = factsOf(stremioStreams, runtimeMin)
