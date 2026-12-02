@@ -1,6 +1,11 @@
 package com.joabtv.app.data.remote
 
 import com.google.gson.JsonParser
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.ByteArrayOutputStream
@@ -69,6 +74,49 @@ class PlaybackContractsTest {
         assertEquals("application/dash+xml", playbackMimeType("https://video.example/v", "", "<?xml version=\"1.0\"?><MPD type=\"static\">"))
         assertNull(playbackMimeType("https://video.example/a.mp4"))
     }
+
+    @Test fun abrePlaylistRedirecionadaComGetSimples() {
+        val client = OkHttpClient.Builder().addInterceptor(playbackRequestInterceptor).addInterceptor { chain ->
+            val request = chain.request()
+            when {
+                request.header("Referer") != null -> response(request, 403)
+                request.header("Range") != null -> response(request, 404)
+                request.header("Accept-Encoding") != "identity" -> response(request, 404)
+                else -> {
+                    val redirected = request.newBuilder().url("https://cdn.example/playlist").build()
+                    response(redirected, 200, "#EXTM3U\n#EXTINF:4,\nsegmento.ts\n")
+                }
+            }
+        }.build()
+        val url = "https://addon.example/origem"
+        assertEquals("application/x-mpegURL", sniffPlaybackMimeType(client, url, emptyMap()))
+        assertNull(sniffPlaybackMimeType(client, url, mapOf("Referer" to STREAM_REFERER)))
+        assertNull(sniffPlaybackMimeType(client, url, mapOf("Range" to "bytes=0-1023")))
+        assertNull(sniffPlaybackMimeType(client, url, mapOf("accept-encoding" to "gzip")))
+    }
+
+    @Test fun mp4MantemCompatibilidadeSemTrocarRefererDoAddon() {
+        val requests = mutableListOf<String?>()
+        val client = OkHttpClient.Builder().addInterceptor(playbackRequestInterceptor).addInterceptor { chain ->
+            val request = chain.request()
+            val referer = request.header("Referer")
+            requests.add(referer)
+            response(request, if (referer == STREAM_REFERER) 200 else 403)
+        }.build()
+        val request = Request.Builder().url("https://video.example/arquivo.mp4?teste=1").build()
+        client.newCall(request).execute().use { assertEquals(200, it.code) }
+        assertEquals(listOf(null, STREAM_REFERER), requests)
+        requests.clear()
+        val declared = mapOf("referer" to "https://addon.example/", "user-agent" to "Player do addon", "accept-encoding" to "gzip")
+        assertEquals(declared, playbackHeaders(declared))
+        val explicit = request.newBuilder().header("referer", declared.getValue("referer")).build()
+        client.newCall(explicit).execute().use { assertEquals(403, it.code) }
+        assertEquals(listOf(declared.getValue("referer")), requests)
+    }
+
+    private fun response(request: Request, code: Int, body: String = ""): Response =
+        Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(code).message("teste")
+            .header("Content-Type", "application/octet-stream").body(body.toResponseBody()).build()
 
     @Test fun trackersUsamFormatoProprioDeEpisodio() {
         for (provider in listOf(TrackerProvider.SIMKL, TrackerProvider.WETRAKR, TrackerProvider.MDBLIST)) {

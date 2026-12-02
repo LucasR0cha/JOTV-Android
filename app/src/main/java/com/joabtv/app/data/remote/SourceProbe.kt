@@ -16,10 +16,7 @@ import javax.inject.Singleton
 import kotlin.math.abs
 import kotlin.math.max
 
-/**
- * Referer mandado para os CDNs dos addons. Mantido igual ao que as fontes diretas já usavam,
- * porque alguns servidores de .mp4 recusam pedido sem Referer.
- */
+/** Referer legado de alguns arquivos diretos. O player só tenta após uma recusa do servidor. */
 const val STREAM_REFERER = "https://viewplayer.online/"
 const val STREAM_UA = "Mozilla/5.0 (Linux; Android 14; Pixel 9) AppleWebKit/537.36 " +
     "(KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36"
@@ -290,7 +287,7 @@ fun bestIndex(
  */
 @Singleton
 class SourceProber @Inject constructor() {
-    private val client = AppDns.mediaClient.newBuilder()
+    private val client = playbackHttpClient.newBuilder()
         .readTimeout(10, TimeUnit.SECONDS)
         .build()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -322,19 +319,17 @@ class SourceProber @Inject constructor() {
 
     private class Range(val bytes: ByteArray, val total: Long, val url: String)
 
-    /** GET com Range, lendo no máximo [cap] bytes. null se o servidor não deu 200 ou 206. */
+    /** GET com Range opcional, lendo até [cap] bytes. null se o servidor não deu 200 ou 206. */
     private fun rangeGet(url: String, range: String?, timeoutSec: Long, cap: Long, headers: Map<String, String>): Range? {
         val req = Request.Builder().url(url)
-            .header("Referer", STREAM_REFERER)
-            .header("User-Agent", STREAM_UA)
-            .apply { headers.forEach { (key, value) -> header(key, value) } }
+            .apply { playbackHeaders(headers).forEach { (key, value) -> header(key, value) } }
             .apply { if (range != null) header("Range", range) }
             .build()
         val call = client.newBuilder().callTimeout(timeoutSec, TimeUnit.SECONDS).build().newCall(req)
         return call.execute().use { r ->
             if (r.code != 200 && r.code != 206) return null
             val total = Regex("/(\\d+)\\s*$").find(r.header("Content-Range").orEmpty())
-                ?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+                ?.groupValues?.get(1)?.toLongOrNull() ?: if (r.code == 200) r.body?.contentLength() ?: 0L else 0L
             // Servidor que ignora o Range manda o arquivo inteiro. Lê só o pedaço que importa.
             val src = r.body?.source() ?: return null
             src.request(cap)
@@ -345,7 +340,8 @@ class SourceProber @Inject constructor() {
 
     private fun measure(url: String, headers: Map<String, String>): ProbeResult {
         val t0 = System.currentTimeMillis()
-        val r = runCatching { rangeGet(url, "bytes=0-65535", 10, 65_536, headers) }.getOrNull()
+        val firstRange = if (isProgressiveMediaUrl(url)) "bytes=0-65535" else null
+        val r = runCatching { rangeGet(url, firstRange, 10, 65_536, headers) }.getOrNull()
         val ms = System.currentTimeMillis() - t0
         if (r == null || r.bytes.isEmpty()) return ProbeResult(false, ms, 0.0, 0)
         val text = String(r.bytes, Charsets.ISO_8859_1)

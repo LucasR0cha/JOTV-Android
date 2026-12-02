@@ -87,6 +87,8 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.joabtv.app.data.local.SubLangs
+import com.joabtv.app.data.remote.playbackHeaders
+import com.joabtv.app.data.remote.playbackHttpClient
 import com.joabtv.app.data.torrent.TorrentMagnet
 import com.joabtv.app.data.torrent.Torrents
 import com.joabtv.app.ui.common.ImmersiveFullscreen
@@ -130,16 +132,16 @@ private fun audioTrackLabel(group: androidx.media3.common.Tracks.Group, index: I
     return f?.label ?: byLang ?: "Faixa ${index + 1}"
 }
 
-/** Fonte de mídia com DNS da Cloudflare, Referer e arquivos locais (downloads). */
+/** Fonte de mídia com o DNS do app, os cabeçalhos da fonte e arquivos locais. */
 @OptIn(UnstableApi::class)
 private fun mediaSourceFactory(context: android.content.Context, headers: Map<String, String> = emptyMap()): DefaultMediaSourceFactory {
-    // OkHttpDataSource usa o DNS-over-HTTPS Cloudflare (AppDns.mediaClient). O torrent local tem cliente próprio.
+    // O torrent local tem cliente próprio. As fontes remotas usam o DNS do app.
     val calls = object : okhttp3.Call.Factory {
         override fun newCall(request: okhttp3.Request) =
             (if (request.url.host == "127.0.0.1") localMediaClient else vodMediaClient).newCall(request)
     }
     val http = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(calls)
-        .setDefaultRequestProperties(STREAM_HEADERS.filterKeys { key -> headers.keys.none { it.equals(key, true) } } + headers)
+        .setDefaultRequestProperties(playbackHeaders(headers))
         .setTransferListener(MediaSpeed.listener)
     // DefaultDataSource delega file://, content:// e asset:// para as fontes locais.
     return DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(context, http))
@@ -154,7 +156,7 @@ private fun extName(src: MoviePlayerSource, title: String) =
 // Link remoto (direto ou do debrid). O torrent passa pelo 127.0.0.1 e usa o localMediaClient, que espera mais.
 // Antes eram 65 s de espera aqui, e o ExoPlayer ainda tentava de novo, então um link mudo ficava minutos em 0 KB/s.
 private val vodMediaClient by lazy {
-    com.joabtv.app.data.remote.AppDns.mediaClient.newBuilder()
+    playbackHttpClient.newBuilder()
         .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
         .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
         .build()
@@ -428,9 +430,10 @@ private fun PlayerSourceEffects(s: PlayerSession) = with(s) {
                 if (uri != null && unknownFormat(error) && sniffTried.add(uri)) {
                     val headers = playingHeaders
                     val token = reloadToken
+                    val source = streamUrl
                     scope.launch {
                         val mime = com.joabtv.app.data.remote.resolvePlaybackMimeType(uri, headers)
-                        if (token != reloadToken || playingUri != uri) return@launch
+                        if (token != reloadToken || playingUri != uri || streamUrl != source) return@launch
                         if (mime != null) {
                             sniffedMime[uri] = mime
                             pendingSeekMs = maxOf(pendingSeekMs, position); didSeek = false

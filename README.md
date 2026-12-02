@@ -39,6 +39,12 @@ O JOTV não hospeda nem distribui vídeo nenhum. Leia o [aviso legal](#aviso-leg
 
 ## Novidades
 
+### JOTV 1.0.30
+
+O player do Android e Android TV melhora a abertura de fontes HTTP que redirecionam para playlists sem extensão. O app respeita os cabeçalhos informados pelo addon e identifica HLS e DASH com uma requisição comum.
+
+[Android, LG, Samsung e Windows](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.30) · [Linux x64 e ARM64](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.7) · [Roku](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.8)
+
 ### JOTV 1.0.29
 
 O som de outra fonte ganhou o botão Ajustar sozinho. O app compara os picos de música e efeitos do vídeo com os da fonte dublada e acerta o atraso sem precisar dos botões, inclusive quando a dublagem tem um corte no começo. Ao escolher uma fonte nova como som, ele já tenta sozinho e só aplica quando tem certeza.
@@ -113,7 +119,7 @@ de piscar, com uma grade larga e rolagem infinita. O Melhorar imagem agora tamb�
 
 O Windows 0.2.17 e o Linux 0.2.2 levam a interface nova, com tudo o que está acima. O Roku 1.0.4 ganha o pôster personalizado.
 
-[Baixar a v1.0.29](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.29) (Android, LG, Samsung e Windows), [baixar o Linux 0.2.7](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.7) e [baixar o Roku 1.0.8](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.8).
+[Baixar a v1.0.30](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.30) (Android, LG, Samsung e Windows), [baixar o Linux 0.2.7](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.7) e [baixar o Roku 1.0.8](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.8).
 
 ### Perfis independentes
 
@@ -662,7 +668,7 @@ Chromecast. Para torrent use um addon com debrid. A versão 1.0.5 inclui o Calen
 ## Instalação
 
 Todos os arquivos ficam na página de **[Releases](../../releases)**. Não precisa compilar nada.
-O Android, a LG, a Samsung e o Windows estão na [release v1.0.29](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.29). O Linux e o Roku têm cada um a sua release, a [linux-v0.2.7](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.7) e a [roku-v1.0.8](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.8).
+O Android, a LG, a Samsung e o Windows estão na [release v1.0.30](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.30). O Linux e o Roku têm cada um a sua release, a [linux-v0.2.7](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.7) e a [roku-v1.0.8](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.8).
 
 | Aparelho | Arquivo | Precisa de |
 |---|---|---|
@@ -749,7 +755,7 @@ A TV de 2016 (Tizen 2.4) não é atendida.
 <details>
 <summary><b>Windows</b></summary>
 
-1. Baixe o `JOTV-Windows-v<versão>-setup.exe` da [release v1.0.29](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.29) e abra.
+1. Baixe o `JOTV-Windows-v<versão>-setup.exe` da [release v1.0.30](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.30) e abra.
 2. O instalador não tem assinatura digital paga, então o Windows pode avisar que protegeu o computador. Clique em **Mais informações** e depois em **Executar assim mesmo**.
 3. O JOTV abre em tela cheia. F11 ou Alt+Enter alternam a tela cheia, e o mouse no topo da tela mostra os botões de sair da tela cheia, minimizar e fechar.
 
