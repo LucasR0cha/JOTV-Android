@@ -7,18 +7,61 @@ import com.joabtv.app.data.usenet.UsenetTestKit.article
 import com.joabtv.app.data.usenet.UsenetTestKit.bytes
 import com.joabtv.app.data.usenet.UsenetTestKit.rarSet
 import com.joabtv.app.data.usenet.UsenetTestKit.yenc
+import okhttp3.OkHttpClient
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import java.util.zip.GZIPOutputStream
+import kotlin.concurrent.thread
 
 class UsenetEngineTest {
 
     private inline fun <reified T : Throwable> assertThrows(block: () -> Unit): T {
         try { block() } catch (e: Throwable) { if (e is T) return e; throw AssertionError("Esperava ${T::class.simpleName}, veio $e", e) }
         fail("Esperava ${T::class.simpleName}"); throw IllegalStateException()
+    }
+
+    /**
+     * Servidor HTTP mínimo em 127.0.0.1 para os testes de download. O com.sun.net.httpserver não existe no JDK que o Gradle usa aqui,
+     * então o teste nunca compilava. O handler recebe caminho e consulta e devolve código, cabeçalhos e corpo.
+     */
+    private class TinyHttp(private val handler: (path: String, query: String) -> Triple<Int, Map<String, String>, ByteArray>) : java.io.Closeable {
+        private val server = java.net.ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1"))
+        val port: Int get() = server.localPort
+
+        init {
+            Thread {
+                while (!server.isClosed) {
+                    val sock = try { server.accept() } catch (e: java.io.IOException) { break }
+                    Thread {
+                        sock.use { s ->
+                            val reader = s.getInputStream().bufferedReader(Charsets.ISO_8859_1)
+                            val line = reader.readLine() ?: return@use
+                            while (true) { val h = reader.readLine() ?: break; if (h.isEmpty()) break }
+                            val target = line.split(' ').getOrElse(1) { "/" }
+                            val (code, headers, body) = handler(target.substringBefore('?'), target.substringAfter('?', ""))
+                            val head = StringBuilder("HTTP/1.1 $code OK\r\nContent-Length: ${body.size}\r\nConnection: close\r\n")
+                            headers.forEach { (k, v) -> head.append("$k: $v\r\n") }
+                            head.append("\r\n")
+                            val out = s.getOutputStream()
+                            out.write(head.toString().toByteArray(Charsets.ISO_8859_1))
+                            out.write(body)
+                            out.flush()
+                        }
+                    }.apply { isDaemon = true }.start()
+                }
+            }.apply { isDaemon = true }.start()
+        }
+
+        override fun close() { server.close() }
     }
 
     // ── NZB ────────────────────────────────────────────────────────────────────
@@ -55,6 +98,332 @@ class UsenetEngineTest {
         assertEquals(1_590_000L, mkv.bytes)
         val pick = NzbParser.pick(files)
         assertTrue(pick is NzbPick.Direct && pick.file.name.endsWith(".mkv"))
+    }
+
+    @Test fun `download aceita NZB gzip com ou sem cabecalho e mantem os limites`() {
+        val xml = nzbXml.toByteArray()
+        val compressed = ByteArrayOutputStream().also { buffer -> GZIPOutputStream(buffer).use { it.write(xml) } }.toByteArray()
+        TinyHttp { path, _ ->
+            val headers = mutableMapOf("Content-Type" to "application/gzip")
+            if (path == "/gzip-http") headers["Content-Encoding"] = "gzip"
+            Triple(200, headers, compressed)
+        }.use { server ->
+            val client = NewznabClient(OkHttpClient())
+            val base = "http://127.0.0.1:${server.port}"
+            assertArrayEquals(xml, client.downloadNzb("$base/arquivo.nzb.gz"))
+            assertArrayEquals(xml, client.downloadNzb("$base/gzip-http"))
+            assertEquals("NZB grande demais", assertThrows<UsenetException> {
+                client.downloadNzb("$base/arquivo.nzb.gz", compressed.size.toLong() - 1)
+            }.message)
+            assertEquals("Resposta grande demais", assertThrows<UsenetException> {
+                client.downloadNzb("$base/arquivo.nzb.gz", xml.size.toLong() - 1)
+            }.message)
+        }
+    }
+
+    @Test fun `download explica o que nao e NZB e cai no anexo e no t get sem chave no link`() {
+        val xml = nzbXml
+        val seen = ConcurrentLinkedQueue<String>()
+        TinyHttp { path, q ->
+            seen += "$path?$q"
+            val body = when {
+                path == "/pagina" -> "<!DOCTYPE html><html><body>Entrar</body></html>"
+                path == "/limite" -> """<?xml version="1.0"?><error code="500" description="Request limit reached ?apikey=CHAVE"/>"""
+                path == "/alt/api" && !q.contains("apikey=CHAVE") -> """<error code="100" description="Incorrect user credentials"/>"""
+                path == "/alt/api" && q.contains("id=GUID1234") -> xml
+                path == "/alt/api" -> """<error code="500" description="Request limit reached"/>"""
+                path == "/anexo.nzb" -> xml
+                else -> ""
+            }
+            Triple(200, emptyMap(), body.toByteArray())
+        }.use { server ->
+            val client = NewznabClient(OkHttpClient())
+            val base = "http://127.0.0.1:${server.port}"
+            val ix = UsenetIndexer("Alt", "$base/alt", "CHAVE")
+            assertTrue(assertThrows<UsenetException> { client.downloadNzb("$base/pagina") }.message!!
+                .startsWith("O link do NZB abriu uma página da web em vez do arquivo"))
+            assertEquals("O indexador recusou o NZB (Request limit reached ?apikey=***)",
+                assertThrows<UsenetException> { client.downloadNzb("$base/limite") }.message)
+            val anexo = "$base/anexo.nzb"
+            val a = NewznabClient.withFallbacks(NewznabItem("A", "$base/pagina", 1L, 0, 0L, "Alt", enclosure = anexo, guid = "GUID1234"))
+            assertEquals("$base/pagina#alt=${java.net.URLEncoder.encode(anexo, "UTF-8")}&guid=GUID1234&idx=Alt", a.nzbUrl)
+            assertEquals("", a.enclosure + a.guid)
+            assertFalse("a chave não vai no link", a.nzbUrl.contains("CHAVE"))
+            val gets = { seen.count { it.startsWith("/alt/api?") } }
+            val before = gets()
+            assertEquals(nzbXml, String(client.downloadNzb(a.nzbUrl, indexers = listOf(ix))))
+            assertEquals("o anexo resolveu, o t=get não foi pedido", before, gets())
+            val b = NewznabClient.withFallbacks(NewznabItem("B", "$base/pagina", 1L, 0, 0L, "Alt", guid = "GUID1234"))
+            assertEquals("$base/pagina#guid=GUID1234&idx=Alt", b.nzbUrl)
+            assertEquals(nzbXml, String(client.downloadNzb(b.nzbUrl, indexers = listOf(ix))))
+            assertTrue(seen.last().let { it.startsWith("/alt/api?") && it.contains("t=get") && it.contains("id=GUID1234") && it.contains("apikey=CHAVE") })
+            val c = NewznabClient.withFallbacks(NewznabItem("C", "$base/pagina", 1L, 0, 0L, "Alt", guid = "GUID9999"))
+            assertEquals("O indexador recusou o NZB (Request limit reached)",
+                assertThrows<UsenetException> { client.downloadNzb(c.nzbUrl, indexers = listOf(ix)) }.message)
+            assertTrue("sem o indexador na configuração não há t=get", assertThrows<UsenetException> { client.downloadNzb(b.nzbUrl) }.message!!
+                .startsWith("O link do NZB abriu uma página da web"))
+        }
+    }
+
+    @Test fun `rss guarda anexo e id do item e t get usa a base e a chave da configuracao`() {
+        val rss = """<?xml version="1.0"?><rss version="2.0" xmlns:newznab="http://www.newznab.com/DTD/2010/feeds/attributes/"><channel>
+<item><title>A</title><guid isPermaLink="true">https://x.example/details/GUID1234</guid><link>https://x.example/detalhes</link><enclosure url="https://x.example/getnzb/abc.nzb" length="1"/></item>
+<item><title>B</title><link>https://x.example/detalhes</link><newznab:attr name="guid" value="GUID5678"/></item>
+</channel></rss>"""
+        val items = NewznabClient.parse(rss.byteInputStream(), "Alt")
+        assertEquals(2, items.size)
+        assertEquals("GUID1234", items[0].guid)
+        assertEquals("https://x.example/getnzb/abc.nzb", items[0].enclosure)
+        assertEquals("GUID5678", items[1].guid)
+        assertEquals("", items[1].enclosure)
+        val u = NewznabClient.getUrl(UsenetIndexer("Alt", "https://x.example/", "CHAVE"), "GUID1234")
+        assertEquals("https://x.example/api?apikey=CHAVE&t=get&id=GUID1234", u.toString())
+    }
+
+    @Test fun `caminho da API acrescenta, respeita o que ja termina nele e aceita vazio`() {
+        fun path(u: String, p: String? = null) = NewznabClient.movieUrl(UsenetIndexer("I", u, "K", apiPath = p), "tt0111161").encodedPath
+        assertEquals("/api", path("https://x.example"))
+        assertEquals("/api", path("https://x.example/"))
+        assertEquals("/api", path("https://x.example/api"))
+        assertEquals("/newznab/api", path("https://x.example/newznab"))
+        assertEquals("/api", path("https://x.example", "/api"))
+        assertEquals("/api/v1/newznab", path("https://x.example", "api/v1/newznab/"))
+        assertEquals("/api/v1/newznab", path("https://x.example/api/v1/newznab", "/api/v1/newznab"))
+        assertEquals("/custom", path("https://x.example/custom", ""))
+        assertEquals("/", path("https://x.example", ""))
+        assertThrows<UsenetException> { path("https://x.example", "../etc") }
+        assertThrows<UsenetException> { path("https://x.example", "/api?x=1") }
+        assertEquals("/api/v1/newznab", NewznabClient.getUrl(UsenetIndexer("I", "https://x.example", "K", apiPath = "/api/v1/newznab"), "GUID1234").encodedPath)
+    }
+
+    @Test fun `config guarda o caminho da API e le config antiga sem ele`() {
+        val c = UsenetConfig(indexers = listOf(
+            UsenetIndexer("A", "https://a.example", "K1", true, "/api/v1"),
+            UsenetIndexer("B", "https://b.example", "K2"),
+            UsenetIndexer("C", "https://c.example", "K3", apiPath = ""),
+        ))
+        val back = UsenetConfig.fromJson(c.toJson().toString())
+        assertEquals(listOf<String?>("/api/v1", null, ""), back.indexers.map { it.apiPath })
+    }
+
+    // ── Episódio pedido, partes, robustez e cópias (contrato de 03/12/2026) ─────────
+
+    private fun eps(name: String) = NzbParser.episodesOf(name).joinToString(" ") { "${it.first}x${it.second}" }
+    private fun plain(name: String, bytes: Long) = NzbFile("\"$name\"", name, emptyList(), listOf(NzbSegment(1, bytes, "$name@x")))
+    private val mkvHead = byteArrayOf(0x1A, 0x45, 0xDF.toByte(), 0xA3.toByte())
+
+    @Test fun `episodios lidos do nome do arquivo`() {
+        assertEquals("1x5", eps("Serie.S01E05.1080p.WEB-DL.mkv"))
+        assertEquals("1x5 1x6", eps("serie.s01e05e06.mkv"))
+        assertEquals("2x1 2x2 2x3", eps("Serie.S02E01-E03.720p.mkv"))
+        assertEquals("2x1 2x2 2x3", eps("Serie.S02E01-03.720p.mkv"))
+        assertEquals("1x5 1x6", eps("Serie.S01E05.E06.mkv"))
+        assertEquals("1x5", eps("Serie.S01E05-720p.mkv"))
+        assertEquals("1x5", eps("Serie.S01E05-10bit.mkv"))
+        assertEquals("1x5", eps("Serie.S01E05.Episode.Six.mkv"))
+        assertEquals("1x5", eps("Serie - S01 E05 - Titulo.mkv"))
+        assertEquals("1x5", eps("Serie.1x05.HDTV.avi"))
+        assertEquals("2024x117", eps("Serie.S2024E117.mkv"))
+        assertEquals("", eps("Filme.2016.1080p.x264.1920x1080.mkv"))
+        assertEquals("", eps("Greys.Anatomy.2160p.sample.mkv"))
+        assertEquals("", eps(""))
+    }
+
+    @Test fun `escolha pelo nome com episodio pedido, conjuntos por episodio e video que domina`() {
+        val pack = listOf(plain("Serie.S01E01.mkv", 900), plain("Serie.S01E02.mkv", 700), plain("Serie.S01E03.mkv", 950), plain("Serie.S01.par2", 50), plain("Serie.S01E02.sample.mkv", 20))
+        assertEquals("Serie.S01E03.mkv", (NzbParser.pick(pack) as NzbPick.Direct).file.name)
+        assertEquals("Serie.S01E02.mkv", (NzbParser.pick(pack, EpisodeWant(1, 2)) as NzbPick.Direct).file.name)
+        assertEquals("Não achei o episódio 2 neste lançamento (3 vídeos)", assertThrows<EpisodeNotFoundException> { NzbParser.pick(pack, EpisodeWant(2, 2)) }.message)
+        assertEquals("Não achei o episódio 4 neste lançamento (1 vídeo)", assertThrows<EpisodeNotFoundException> { NzbParser.pick(listOf(pack[0]), EpisodeWant(1, 4)) }.message)
+        assertEquals("k3j4h5.mkv", (NzbParser.pick(listOf(plain("k3j4h5.mkv", 900)), EpisodeWant(1, 4)) as NzbPick.Direct).file.name)
+        assertEquals("principal.mkv", (NzbParser.pick(listOf(plain("principal.mkv", 900), plain("extra.mkv", 300)), EpisodeWant(1, 4)) as NzbPick.Direct).file.name)
+        assertThrows<EpisodeNotFoundException> { NzbParser.pick(listOf(plain("a.mkv", 900), plain("b.mkv", 800)), EpisodeWant(1, 4)) }
+        // Cada episódio no seu conjunto de RAR.
+        val sets = listOf(plain("Serie.S01E01.part02.rar", 500), plain("Serie.S01E02.part02.rar", 400), plain("Serie.S01E01.part01.rar", 500), plain("Serie.S01E02.part01.rar", 400))
+        assertEquals(listOf("Serie.S01E02.part01.rar", "Serie.S01E02.part02.rar"), (NzbParser.pick(sets, EpisodeWant(1, 2)) as NzbPick.Rar).volumes.map { it.name })
+        assertEquals("Serie.S01E01.part01.rar", (NzbParser.pick(sets) as NzbPick.Rar).volumes[0].name)
+        // Vídeo cortado em partes, fora de ordem no NZB.
+        val cut = NzbParser.pick(listOf(plain("Filme.2020.mkv.002", 400), plain("Filme.2020.mkv.001", 400), plain("Filme.2020.nfo", 5))) as NzbPick.Split
+        assertEquals("Filme.2020.mkv", cut.name)
+        assertEquals(listOf("Filme.2020.mkv.001", "Filme.2020.mkv.002"), cut.parts.map { it.name })
+    }
+
+    @Test fun `pacote de temporada toca o episodio pedido, pelo nome do NZB ou do yEnc`() {
+        val arts = HashMap<String, ByteArray>()
+        val data = HashMap<Int, ByteArray>()
+        val files = (1..4).map { e ->
+            data[e] = bytes(5000 + e * 400, seed = e)
+            val (f, a) = article("Serie.S01E0$e.1080p.mkv", data[e]!!, 2000)
+            arts += a
+            f
+        }
+        // Os mesmos episódios com nome embaralhado no NZB e o nome de verdade só no cabeçalho do yEnc. Onze, para passar do primeiro lote.
+        val hdata = HashMap<Int, ByteArray>()
+        val hidden = (1..11).map { h ->
+            hdata[h] = mkvHead + bytes(4000 - h * 10, seed = h)
+            val (f, a) = article("a9f${h}c7e2b$h", hdata[h]!!, 1500, yname = "Serie.S01E%02d.mkv".format(h))
+            arts += a
+            f
+        }
+        val blind = (1..2).map { n ->
+            val (f, a) = article("zz${n}qq", mkvHead + bytes(3000, seed = 4), 1500)
+            arts += a
+            f
+        }
+        FakeNntp(arts).use { srv ->
+            fun engine() = UsenetEngine(listOf(srv.server(connections = 4)))
+            engine().use { eng ->
+                val media = eng.open(files, EpisodeWant(1, 2))
+                assertEquals("Serie.S01E02.1080p.mkv", media.name)
+                assertArrayEquals(data[2], media.source.all())
+            }
+            engine().use { eng ->
+                assertEquals("Não achei o episódio 9 neste lançamento (4 vídeos)", assertThrows<EpisodeNotFoundException> { eng.open(files, EpisodeWant(1, 9)) }.message)
+            }
+            engine().use { eng -> assertArrayEquals(hdata[11], eng.open(hidden, EpisodeWant(1, 11)).source.all()) }
+            engine().use { eng -> assertEquals(hdata[1]!!.size.toLong(), eng.open(hidden).size) }
+            engine().use { eng ->
+                assertEquals("Não achei o episódio 2 neste lançamento (2 vídeos)", assertThrows<EpisodeNotFoundException> { eng.open(blind, EpisodeWant(1, 2)) }.message)
+            }
+        }
+    }
+
+    @Test fun `rar com outro episodio dentro e recusado e com o pedido toca`() {
+        val video = bytes(30000, seed = 6)
+        val arts = HashMap<String, ByteArray>()
+        val files = rarSet("Serie.S01E01.720p.mkv", video, 3, rar5 = true).mapIndexed { i, v ->
+            val (f, a) = article("f.part0${i + 1}.rar", v, 4000)
+            arts += a
+            f
+        }.reversed()
+        FakeNntp(arts).use { srv ->
+            UsenetEngine(listOf(srv.server(connections = 3))).use { eng ->
+                assertEquals("Não achei o episódio 5 neste lançamento (1 vídeo)", assertThrows<EpisodeNotFoundException> { eng.open(files, EpisodeWant(1, 5)) }.message)
+            }
+            UsenetEngine(listOf(srv.server(connections = 3))).use { eng ->
+                val media = eng.open(files, EpisodeWant(1, 1))
+                assertEquals("Serie.S01E01.720p.mkv", media.name)
+                assertEquals(30000L, media.size)
+            }
+        }
+    }
+
+    @Test fun `video cortado em partes toca inteiro e parte faltando e recusada`() {
+        val data = bytes(9000, seed = 5)
+        val arts = HashMap<String, ByteArray>()
+        val files = listOf(0 to 4000, 4000 to 8000, 8000 to 9000).mapIndexed { i, (from, to) ->
+            val (f, a) = article("Filme.2020.mkv.00${i + 1}", data.copyOfRange(from, to), 1500)
+            arts += a
+            f
+        }.reversed() + article("Filme.2020.par2", bytes(300, seed = 1), 300).also { arts += it.second }.first
+        FakeNntp(arts).use { srv ->
+            UsenetEngine(listOf(srv.server(connections = 3))).use { eng ->
+                val media = eng.open(files)
+                assertEquals("Filme.2020.mkv", media.name)
+                assertEquals(9000L, media.size)
+                assertArrayEquals(data.copyOfRange(3500, 8500), media.source.all(3500, 5000))
+                assertArrayEquals(data, media.source.all())
+            }
+            UsenetEngine(listOf(srv.server(connections = 3))).use { eng ->
+                assertEquals("Partes do vídeo faltando no NZB", assertThrows<UsenetException> { eng.open(listOf(files[0], files[2])) }.message)
+            }
+        }
+    }
+
+    @Test fun `artigo estragado vem do provedor de reserva e 451 vale como ausente`() {
+        val data = bytes(6000, seed = 3)
+        val (file, good) = article("c.mkv", data, 2000)
+        val second = file.segments[1].messageId
+        val third = file.segments[2].messageId
+        // CRC errado só no primeiro provedor.
+        val bad = HashMap(good).also { it[second] = yenc("c.mkv", 6000, 2, 3, 2000, data.copyOfRange(2000, 4000), crc = 12345) }
+        FakeNntp(bad, gone = setOf(third)).use { a ->
+            FakeNntp(good).use { b ->
+                UsenetEngine(listOf(a.server(priority = 0), b.server(priority = 1))).use { eng ->
+                    assertArrayEquals(data, eng.open(listOf(file)).source.all())
+                    assertEquals("o reserva só entregou os dois que faltavam", 2, b.bodyCalls.get())
+                }
+            }
+            UsenetEngine(listOf(a.server())).use { eng ->
+                val media = eng.open(listOf(file))
+                val buf = ByteArray(10)
+                assertEquals("CRC da parte não confere", assertThrows<YEncException> { media.source.read(2500, buf, 0, 10) }.message)
+                assertEquals("Artigo não encontrado no provedor", assertThrows<ArticleNotFoundException> { media.source.read(4500, buf, 0, 10) }.message)
+            }
+        }
+    }
+
+    @Test fun `conexao que cai no meio do artigo tenta de novo antes de desistir`() {
+        val data = bytes(4000, seed = 8)
+        val (file, arts) = article("q.mkv", data, 2000)
+        FakeNntp(arts).use { srv ->
+            srv.drop.set(2)
+            UsenetEngine(listOf(srv.server(connections = 1))).use { eng ->
+                val media = eng.open(listOf(file))
+                assertEquals("duas quedas e a terceira conexão entregou", 3, srv.connections.get())
+                assertArrayEquals(data, media.source.all())
+            }
+            srv.drop.set(9)
+            UsenetEngine(listOf(srv.server(connections = 1))).use { eng ->
+                assertEquals("Conexão perdida com 127.0.0.1", assertThrows<NntpConnectionLostException> { eng.open(listOf(file)) }.message)
+            }
+        }
+    }
+
+    @Test fun `provedor que nao conecta da erro proprio e nao pede outra copia`() {
+        val port = java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1")).use { it.localPort }
+        val (file, _) = article("p.mkv", bytes(1000), 500)
+        UsenetEngine(listOf(UsenetServer("127.0.0.1", port, tls = false, connections = 1)), timeoutMs = 3000).use { eng ->
+            val e = assertThrows<NntpDownException> { eng.open(listOf(file)) }
+            assertTrue(UsenetSources.copyWontHelp(e))
+        }
+        assertTrue(UsenetSources.copyWontHelp(NntpAuthException("h")))
+        assertTrue(UsenetSources.copyWontHelp(NntpConnectionLostException("h")))
+        assertFalse(UsenetSources.copyWontHelp(ArticleNotFoundException("x")))
+        assertFalse(UsenetSources.copyWontHelp(EpisodeNotFoundException(1, 2)))
+        assertFalse(UsenetSources.copyWontHelp(UsenetException("O indexador respondeu 403 ao baixar o NZB")))
+    }
+
+    @Test fun `copias do link em ordem, sem arvore e sem esquema estranho`() {
+        fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
+        val link = "http://i/a.nzb#alt=${enc("http://i/b.nzb")}&next=${enc("http://j/c.nzb#next=" + enc("http://k/d.nzb"))}&next=${enc("file:///etc/passwd")}"
+        assertEquals(listOf(listOf("http://i/a.nzb", "http://i/b.nzb"), listOf("http://j/c.nzb")), NewznabClient.copiesOf(link, emptyList()))
+        assertEquals(listOf(listOf("http://i/a.nzb")), NewznabClient.copiesOf("http://i/a.nzb", emptyList()))
+        val many = "http://i/a.nzb#" + (1..9).joinToString("&") { "next=" + enc("http://n$it/x.nzb") }
+        assertEquals(NewznabClient.MAX_COPIES, NewznabClient.copiesOf(many, emptyList()).size)
+        // O t=get de cada cópia usa a chave do indexador dela, que vem da configuração.
+        val ix = UsenetIndexer("Alt", "https://x.example", "CHAVE")
+        val withGet = NewznabClient.copiesOf("http://i/a.nzb#next=" + enc("https://x.example/d#guid=GUID1234&idx=Alt"), listOf(ix))
+        assertEquals(listOf("https://x.example/d", "https://x.example/api?apikey=CHAVE&t=get&id=GUID1234"), withGet[1])
+    }
+
+    @Test fun `juncao da mesma versao por prioridade do indexador e depois pelo mais rapido`() {
+        fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
+        fun item(title: String, url: String, size: Long, indexer: String, ms: Long) = NewznabItem(title, url, size, 0, 0L, indexer, ms = ms)
+        val items = listOf(
+            item("Filme.2024.1080p.WEB-DL-GRP", "https://lento.test/a.nzb", 1000, "Lento", 900),
+            item("Filme 2024 1080p WEB-DL GRP", "https://rapido.test/a.nzb#guid=abcdef&idx=Rapido", 1040, "Rapido", 120),
+            item("Filme.2024.1080p.WEB-DL-GRP", "https://vip.test/a.nzb", 990, "Vip", 5000),
+            item("Filme.2024.1080p.WEB-DL-GRP", "https://rapido.test/outro.nzb", 1000, "Rapido", 120),
+            item("Filme.2024.1080p.WEB-DL-GRP", "https://lento.test/remux.nzb", 9000, "Lento", 900),
+            item("Outro.Filme.720p", "https://lento.test/b.nzb", 500, "Lento", 900),
+        )
+        val cfg = listOf(UsenetIndexer("Lento", "https://lento.test", "k", priority = 2), UsenetIndexer("Rapido", "https://rapido.test", "k", priority = 2), UsenetIndexer("Vip", "https://vip.test", "k", priority = 1))
+        val merged = UsenetSources.merge(items, cfg)
+        assertEquals(listOf("Vip+Rapido+Lento", "Rapido", "Lento", "Lento"), merged.map { it.indexers.joinToString("+") })
+        assertEquals("https://vip.test/a.nzb#next=" + enc("https://rapido.test/a.nzb#guid=abcdef&idx=Rapido") + "&next=" + enc("https://lento.test/a.nzb"), merged[0].item.nzbUrl)
+        assertEquals("Vip", merged[0].item.indexer)
+        // Sem prioridade diferente vale o que respondeu mais rápido.
+        val same = UsenetSources.merge(items.take(2), emptyList())
+        assertEquals(listOf("Rapido+Lento"), same.map { it.indexers.joinToString("+") })
+    }
+
+    @Test fun `config guarda a prioridade do indexador e le config antiga sem ela`() {
+        val c = UsenetConfig(indexers = listOf(UsenetIndexer("A", "https://a.example", "K1", priority = 3), UsenetIndexer("B", "https://b.example", "K2")))
+        assertEquals(listOf(3, 1), UsenetConfig.fromJson(c.toJson().toString()).indexers.map { it.priority })
+        val old = """{"indexers":[{"n":"A","url":"https://a.example","k":"K","on":true,"pr":9}]}"""
+        assertEquals(5, UsenetConfig.fromJson(old).indexers[0].priority)
+        assertEquals(1, UsenetConfig.fromJson("""{"indexers":[{"n":"A","url":"https://a.example","k":"K"}]}""").indexers[0].priority)
     }
 
     @Test fun `nzb escolhe o conjunto de rar em ordem quando ele e maior que a amostra`() {
@@ -165,6 +534,47 @@ class UsenetEngineTest {
                 assertArrayEquals(data.copyOfRange(4_500, 6_500), media.source.all(4_500, 2_000))
                 assertArrayEquals(data.copyOfRange(9_000, 10_000), media.source.all(9_000))
                 assertEquals(-1, media.source.read(10_000, ByteArray(10), 0, 10))
+            }
+        }
+    }
+
+    @Test fun `novo salto preserva os artigos em leitura e descarta a antecipacao antiga`() {
+        val data = bytes(500)
+        val (file, articles) = article("Video.mkv", data, 100)
+        val (runningId, demandedId, keptId, obsoleteId, barrierId) = file.segments.map { it.messageId }
+        val began = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val requests = ConcurrentLinkedQueue<String>()
+        FakeNntp(articles, beforeBody = { id ->
+            requests.add(id)
+            if (id == runningId) {
+                began.countDown()
+                release.await(5, TimeUnit.SECONDS)
+            }
+        }).use { fake ->
+            NntpPool(listOf(fake.server(connections = 1))).use { pool ->
+                SegmentCache(pool).use { cache ->
+                    cache.prefetch(listOf(runningId))
+                    val request = FutureTask { cache.get(demandedId) }
+                    val reader = thread(isDaemon = true, start = false) { request.run() }
+                    try {
+                        assertTrue(began.await(2, TimeUnit.SECONDS))
+                        reader.start()
+                        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+                        while (reader.state != Thread.State.WAITING && System.nanoTime() < deadline) Thread.sleep(1)
+                        assertEquals(Thread.State.WAITING, reader.state)
+                        cache.prefetch(listOf(keptId, obsoleteId))
+                        cache.cancelExcept(setOf(keptId))
+                        cache.prefetch(listOf(runningId))
+                        release.countDown()
+                        assertArrayEquals(data.copyOfRange(100, 200), request.get(2, TimeUnit.SECONDS).data)
+                        cache.get(barrierId)
+                        assertEquals(listOf(runningId, demandedId, keptId, barrierId), requests.toList())
+                    } finally {
+                        release.countDown()
+                        reader.interrupt()
+                    }
+                }
             }
         }
     }
@@ -339,7 +749,7 @@ class UsenetEngineTest {
         FakeNntp(arts).use { srv ->
             UsenetEngine(listOf(srv.server(connections = 4))).use { eng ->
                 val e = assertThrows<UsenetException> { eng.open(files) }
-                assertEquals("Nenhum vídeo neste NZB", e.message)
+                assertEquals("Nenhum vídeo neste NZB (20 sem extensão)", e.message)
                 assertTrue("olhou ${srv.bodyCalls.get()} arquivos", srv.bodyCalls.get() <= 1 + UsenetEngine.PROBE_BATCH)
             }
         }

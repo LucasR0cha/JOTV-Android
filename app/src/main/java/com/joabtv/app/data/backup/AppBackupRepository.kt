@@ -541,7 +541,12 @@ class AppBackupRepository @Inject constructor(
                 .put("servers", JSONArray(c.servers.map {
                     JSONObject().put("host", it.host).put("port", it.port).put("tls", it.tls).put("connections", it.connections).put("enabled", it.enabled)
                 }))
-                .put("indexers", JSONArray(c.indexers.map { JSONObject().put("name", it.name).put("url", LiveCredentials.strip(it.url)).put("enabled", it.enabled) }))
+                .put("indexers", JSONArray(c.indexers.map { x ->
+                    JSONObject().put("name", x.name).put("url", LiveCredentials.strip(x.url)).put("enabled", x.enabled).also { o ->
+                        x.apiPath?.let { o.put("apiPath", it) }
+                        if (x.priority > 1) o.put("priority", x.priority)
+                    }
+                }))
                 .put("userAgent", c.userAgent)
         }
 
@@ -594,7 +599,8 @@ class AppBackupRepository @Inject constructor(
                     if (x.apiKey.isEmpty() && apiKey.isNotEmpty()) indexers[same] = x.copy(apiKey = apiKey, url = url)
                     continue
                 }
-                indexers += UsenetIndexer(p.optString("name").take(60).ifBlank { url.take(60) }, url, apiKey, p.optBoolean("enabled", true) && apiKey.isNotEmpty())
+                indexers += UsenetIndexer(p.optString("name").take(60).ifBlank { url.take(60) }, url, apiKey, p.optBoolean("enabled", true) && apiKey.isNotEmpty(),
+                    if (p.has("apiPath")) p.optString("apiPath").trim().take(100) else null, p.optInt("priority", 1).coerceIn(1, 5))
             }
             return UsenetConfig(servers, indexers, cur.userAgent.ifBlank { NewznabClient.cleanUserAgent(pub.optString("userAgent")) })
         }

@@ -4,13 +4,12 @@ import java.io.Closeable
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.util.concurrent.CancellationException
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
-import java.util.concurrent.Future
 import java.util.concurrent.FutureTask
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /** Leitura com posição. Devolve quantos bytes copiou, ou -1 no fim. Bloqueia, chamar fora da thread principal. */
 interface ByteSource {
@@ -27,16 +26,18 @@ class SegmentCache(
     val maxBytes: Long = 64L * 1024 * 1024,
     threads: Int = pool.totalConnections,
 ) : Closeable {
+    private class Fetch(val task: FutureTask<YEncPart>, var readers: Int = 0)
+
+    private val lock = Any()
     private val lru = LinkedHashMap<String, YEncPart>(64, 0.75f, true)
     private var used = 0L
-    private val inflight = ConcurrentHashMap<String, Future<YEncPart>>()
-    private val executor: ExecutorService = Executors.newFixedThreadPool(threads.coerceIn(1, 64)) { r ->
+    private val inflight = HashMap<String, Fetch>()
+    private val workers = threads.coerceIn(1, 64)
+    private val executor = ThreadPoolExecutor(workers, workers, 0L, TimeUnit.MILLISECONDS, LinkedBlockingQueue()) { r ->
         Thread(r, "usenet-segment").apply { isDaemon = true }
     }
 
-    private fun cached(id: String): YEncPart? = synchronized(lru) { lru[id] }
-
-    private fun put(id: String, p: YEncPart) = synchronized(lru) {
+    private fun put(id: String, p: YEncPart) {
         if (lru.put(id, p) == null) used += p.data.size
         val it = lru.entries.iterator()
         while (used > maxBytes && it.hasNext()) {
@@ -47,58 +48,78 @@ class SegmentCache(
         }
     }
 
-    private fun submit(id: String): Future<YEncPart> {
+    /** Só é chamado com [lock] retido para que a busca e seus leitores sejam registrados juntos. */
+    private fun submit(id: String): Fetch {
         inflight[id]?.let { return it }
-        lateinit var task: FutureTask<YEncPart>
-        task = FutureTask {
+        val task = FutureTask {
             try {
-                YEnc.decode(pool.body(id)).also { put(id, it) }
+                // O pool confere o artigo ainda dentro da volta dos provedores, para o estragado num vir do de reserva.
+                pool.part(id).also { part ->
+                    synchronized(lock) { if (!executor.isShutdown) put(id, part) }
+                }
             } finally {
-                inflight.remove(id, task)
+                synchronized(lock) { inflight.remove(id) }
             }
         }
-        inflight.putIfAbsent(id, task)?.let { return it }
+        val fetch = Fetch(task)
+        inflight[id] = fetch
         try {
             executor.execute(task)
         } catch (e: RejectedExecutionException) {
-            inflight.remove(id, task)
+            inflight.remove(id)
             throw UsenetException("Leitor da Usenet já foi fechado")
         }
-        return task
+        return fetch
     }
 
     /** Artigo decodificado. Espera a busca quando ele ainda não está no cache. */
     fun get(id: String): YEncPart {
-        repeat(3) {
-            cached(id)?.let { return it }
-            val f = submit(id)
-            try {
-                return f.get()
-            } catch (e: CancellationException) {
-                inflight.remove(id, f)
-                // A busca foi cancelada por um avanço no vídeo enquanto esperávamos. Pede de novo.
-            } catch (e: ExecutionException) {
-                throw (e.cause as? IOException) ?: UsenetException("Falha ao ler o artigo", e.cause)
-            } catch (e: InterruptedException) {
-                Thread.currentThread().interrupt()
-                throw InterruptedIOException("Leitura cancelada")
-            }
+        val fetch = synchronized(lock) {
+            lru[id]?.let { return it }
+            submit(id).also { it.readers++ }
         }
-        throw UsenetException("Leitura cancelada várias vezes")
+        try {
+            return fetch.task.get()
+        } catch (e: CancellationException) {
+            throw UsenetException("Leitor da Usenet já foi fechado", e)
+        } catch (e: ExecutionException) {
+            throw (e.cause as? IOException) ?: UsenetException("Falha ao ler o artigo", e.cause)
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw InterruptedIOException("Leitura cancelada")
+        } finally {
+            synchronized(lock) { fetch.readers-- }
+        }
     }
 
     fun prefetch(ids: Collection<String>) {
-        ids.forEach { if (cached(it) == null) submit(it) }
+        synchronized(lock) {
+            ids.forEach { if (lru[it] == null) submit(it) }
+        }
     }
 
-    /** Cancela as buscas que ainda não começaram e não estão em [keep]. As que já estão no fio terminam. */
+    /** Descarta apenas antecipações antigas que continuam na fila e não têm leitores. */
     fun cancelExcept(keep: Set<String>) {
-        inflight.forEach { (id, f) -> if (id !in keep && f.cancel(false)) inflight.remove(id, f) }
+        synchronized(lock) {
+            val it = inflight.entries.iterator()
+            while (it.hasNext()) {
+                val (id, fetch) = it.next()
+                if (id !in keep && fetch.readers == 0 && executor.remove(fetch.task)) {
+                    fetch.task.cancel(false)
+                    it.remove()
+                }
+            }
+        }
     }
 
     override fun close() {
-        executor.shutdownNow()
-        synchronized(lru) { lru.clear(); used = 0 }
+        synchronized(lock) {
+            executor.shutdownNow()
+            inflight.values.forEach { it.task.cancel(false) }
+            inflight.clear()
+            lru.clear()
+            used = 0
+        }
     }
 }
 
@@ -115,6 +136,8 @@ class SegmentedFile private constructor(
     readAhead: Int,
     /** Começo do arquivo (até 16 KB). Serve a assinatura e os cabeçalhos do RAR sem segurar o artigo inteiro no cache. */
     val head: ByteArray,
+    /** Nome do cabeçalho do yEnc, que costuma ser o verdadeiro mesmo quando o assunto do NZB veio embaralhado. */
+    val yname: String = "",
 ) : ByteSource {
     @Volatile private var lastIndex = -1
     // A janela adiantada cabe em metade do cache, senão o que acabou de chegar expulsa o que ainda vai ser lido.
@@ -157,7 +180,7 @@ class SegmentedFile private constructor(
             val ids = arrayOfNulls<String>(count)
             file.segments.forEach { s -> if (s.number in 1..count) ids[s.number - 1] = s.messageId }
             val head = if (p.begin == 0L) p.data.copyOf(minOf(HEAD_BYTES, p.data.size)) else ByteArray(0)
-            return SegmentedFile(cache, file.name, ids, partSize, p.totalSize, readAhead, head)
+            return SegmentedFile(cache, file.name, ids, partSize, p.totalSize, readAhead, head, p.name.take(300))
         }
 
         const val HEAD_BYTES = 16 * 1024

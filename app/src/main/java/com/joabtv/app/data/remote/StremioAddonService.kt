@@ -73,12 +73,15 @@ data class StremioStream(
     val service: String = "",
     /** Agregador (AIOStreams). A ordem que ele manda vale e as fontes dele não se juntam com as de outros addons. */
     val aggregator: Boolean = false,
-    /** Addon de dentro do agregador ("Comet", "Torrentio"). Vazio fora de agregador. Serve ao filtro e ao cartão. */
+    /** Addon de dentro do agregador ("Comet", "Torrentio"). Vazio fora de agregador. Serve ao cartão e ao formatador. */
     val origin: String = "",
 )
 
-/** Addon de origem para o filtro. O de dentro do agregador, senão o próprio addon. */
-val StremioStream.filterAddon: String get() = origin.ifBlank { addon }
+/**
+ * Addon da pílula do filtro. Uma por addon instalado. O agregador (AIOStreams) vale como um só, sem abrir os addons de
+ * dentro, e a busca NNTP vale como Usenet, sem abrir os indexadores.
+ */
+val StremioStream.filterAddon: String get() = addon
 
 private val ORIGIN_PIECE = Regex("""🧩\s*([^•+\n|]+)""")
 private val ORIGIN_TAG = Regex("""^[^\[\p{L}\p{N}]*\[[^\]]*\][^\p{L}\p{N}]*""")

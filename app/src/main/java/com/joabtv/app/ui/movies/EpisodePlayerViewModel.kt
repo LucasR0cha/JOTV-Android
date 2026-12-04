@@ -30,8 +30,11 @@ class EpisodePlayerViewModel @Inject constructor(
     private val usenet: com.joabtv.app.data.usenet.UsenetSources,
 ) : ViewModel() {
 
-    /** Abre a fonte NNTP direto no provedor Usenet. */
-    suspend fun openUsenet(url: String) = usenet.open(url)
+    /**
+     * Abre a fonte NNTP direto no provedor Usenet. [episode] maior que zero diz o episódio pedido, e [skip] pula as cópias
+     * de outros indexadores que já falharam.
+     */
+    suspend fun openUsenet(url: String, season: Int? = null, episode: Int? = null, skip: Int = 0) = usenet.open(url, season, episode, skip)
     /** Motor NNTP com provedor e indexador ligados. A escolha automática espera o indexador em vez da Usenet do debrid. */
     fun usenetActive() = usenet.active()
 

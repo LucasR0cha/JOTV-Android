@@ -25,6 +25,9 @@ class NntpAuthException(host: String) : UsenetException("Usuário ou senha recus
 
 class NntpConnectionLostException(host: String, cause: Throwable? = null) : UsenetException("Conexão perdida com $host", cause)
 
+/** O provedor não conectou (nome, porta, TLS ou tempo esgotado). Não é falha do lançamento, e outra cópia do NZB não resolve. */
+class NntpDownException(message: String, cause: Throwable? = null) : UsenetException(message, cause)
+
 class NntpProtocolException(message: String) : UsenetException(message)
 
 /**
@@ -111,7 +114,8 @@ class NntpConnection(
         }
         return when (r.code) {
             222 -> multiline()
-            430, 423 -> throw ArticleNotFoundException(id)
+            // 451 é artigo retirado do provedor. Vale como ausente, e o de reserva pode ter.
+            430, 423, 451 -> throw ArticleNotFoundException(id)
             480, 481, 482, 502 -> throw NntpAuthException(server.host)
             else -> throw NntpProtocolException("Resposta inesperada de ${server.host} ao BODY (${r.code})")
         }
@@ -224,14 +228,24 @@ class NntpPool(
     /** Soma das conexões de todos os provedores, para dimensionar a leitura em paralelo. */
     val totalConnections: Int get() = slots.sumOf { it.server.connections.coerceIn(1, 100) }.coerceAtLeast(1)
 
-    fun body(messageId: String): ByteArray {
+    /** O corpo cru do artigo, do primeiro provedor que o tem. */
+    fun body(messageId: String): ByteArray = fetch(messageId) { it }
+
+    /** O artigo já decodificado e conferido. Estragado num provedor (CRC ou yEnc ruim), vem do de reserva. */
+    fun part(messageId: String): YEncPart = fetch(messageId, YEnc::decode)
+
+    /**
+     * Pede o artigo aos provedores em ordem. [decode] roda ainda dentro da volta, então artigo que não decodifica ou não
+     * fecha o CRC num provedor é procurado no seguinte antes de virar erro.
+     */
+    private fun <T> fetch(messageId: String, decode: (ByteArray) -> T): T {
         if (slots.isEmpty()) throw UsenetException("Nenhum provedor Usenet configurado")
         var notFound: ArticleNotFoundException? = null
         var last: IOException? = null
         for (s in slots) {
             if (s.authFailed) continue
             try {
-                return withConnection(s) { it.body(messageId) }
+                return decode(withConnection(s) { it.body(messageId) })
             } catch (e: ArticleNotFoundException) {
                 notFound = e
             } catch (e: NntpAuthException) {
@@ -256,6 +270,7 @@ class NntpPool(
         try {
             var conn = s.idle.pollFirst()
             var reused = conn != null
+            var tries = 0
             if (conn == null) conn = open(s)
             while (true) {
                 try {
@@ -270,9 +285,20 @@ class NntpPool(
                     throw e
                 } catch (e: IOException) {
                     conn?.close()
-                    // Conexão parada caiu pelo lado do servidor. Uma nova tentativa com conexão nova.
-                    if (!reused) throw e
+                    // Conexão parada que caiu pelo lado do servidor ganha uma tentativa na hora. Queda no meio do artigo
+                    // ganha mais duas, com conexão nova e espera.
+                    val again = reused || (e is NntpConnectionLostException && tries < RETRY_WAITS.size)
+                    if (!again) throw e
+                    val wait = if (reused) 0L else RETRY_WAITS[tries++]
                     reused = false
+                    if (wait > 0) {
+                        try {
+                            Thread.sleep(wait)
+                        } catch (i: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                            throw InterruptedIOException("Leitura cancelada")
+                        }
+                    }
                     conn = open(s)
                 }
             }
@@ -282,7 +308,20 @@ class NntpPool(
     }
 
     private fun open(s: Slot) = NntpConnection(s.server, timeoutMs, speed).also {
-        try { it.connect() } catch (e: IOException) { it.close(); throw e }
+        try {
+            it.connect()
+        } catch (e: NntpAuthException) {
+            it.close()
+            throw e
+        } catch (e: IOException) {
+            it.close()
+            throw NntpDownException(e.message ?: "Conexão perdida com ${s.server.host}", e)
+        }
+    }
+
+    private companion object {
+        /** Esperas antes de pedir de novo o artigo cuja conexão caiu no meio. */
+        val RETRY_WAITS = longArrayOf(250, 1000)
     }
 
     override fun close() {

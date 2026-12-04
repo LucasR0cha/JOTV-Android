@@ -336,7 +336,7 @@ internal fun NextEpisodeCard(isSeason: Boolean, line: String, countdown: Int, on
 /** Mantém as opções disponíveis quando uma fonte falha. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun SourceFailedOverlay(onSources: () -> Unit, onRetry: () -> Unit, onBack: () -> Unit) {
+internal fun SourceFailedOverlay(onSources: () -> Unit, onRetry: () -> Unit, onBack: () -> Unit, reason: String? = null) {
     val first = remember { FocusRequester() }
     val tv = com.joabtv.app.ui.common.LocalIsTv.current
     LaunchedEffect(tv) { if (tv) first.requestFocus() }
@@ -345,6 +345,8 @@ internal fun SourceFailedOverlay(onSources: () -> Unit, onRetry: () -> Unit, onB
             Icon(Icons.Default.ErrorOutline, null, tint = Danger, modifier = Modifier.size(56.dp))
             Text("Fonte indisponível", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, fontFamily = Inter)
             Text("Esta fonte não iniciou. Você pode tentar novamente ou escolher outra versão.", color = TextSecondary, textAlign = TextAlign.Center)
+            // O motivo que o motor da fonte deu (login recusado, NZB barrado pelo indexador, artigo ausente). Sem ele a pessoa só via o aviso genérico.
+            if (!reason.isNullOrBlank()) Text(reason, color = TextTertiary, fontSize = 13.sp, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 androidx.compose.material3.Button(onClick = onSources, modifier = Modifier.heightIn(min = 48.dp).focusRequester(first)) { Text("Escolher fonte") }
                 androidx.compose.material3.OutlinedButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)) { Text("Tentar novamente") }

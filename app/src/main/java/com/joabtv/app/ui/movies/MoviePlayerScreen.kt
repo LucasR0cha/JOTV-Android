@@ -326,6 +326,7 @@ private fun PlayerSourceEffects(s: PlayerSession) = with(s) {
         debridStatus = null
         movieStarted = false
         movieErrored = false
+        failReason = null
         readyUrl = null
         playVia = ""
         var play = url
@@ -333,13 +334,17 @@ private fun PlayerSourceEffects(s: PlayerSession) = with(s) {
         // Usenet direto no provedor da pessoa, pelo motor NNTP do app (sem debrid).
         if (com.joabtv.app.data.usenet.UsenetSources.isNntp(url)) {
             switching = true
-            debridStatus = "NNTP · baixando o NZB"
-            val opened = runCatching { episodeVm.openUsenet(url) }
+            // Cópias da mesma versão (de outros indexadores) que já caíram nesta fonte. Em fonte nova a conta zera.
+            if (usenetSkip?.first != url) usenetSkip = null
+            val skip = usenetSkip?.second ?: 0
+            debridStatus = if (skip > 0) "NNTP · abrindo a cópia de outro indexador" else "NNTP · baixando o NZB"
+            val opened = runCatching { episodeVm.openUsenet(url, curSeason, curEpisode.takeIf { type == "SERIES" }, skip) }
             debridStatus = null
             if (streamUrl != url) { opened.getOrNull()?.close(); return@LaunchedEffect }
             val pb = opened.getOrNull()
             if (pb == null) {
                 toastMsg = opened.exceptionOrNull()?.message ?: "Não foi possível abrir no provedor Usenet"
+                failReason = toastMsg
                 movieErrored = true
                 return@LaunchedEffect
             }
@@ -454,6 +459,21 @@ private fun PlayerSourceEffects(s: PlayerSession) = with(s) {
                                 reloadToken++
                             } else movieErrored = true
                         }
+                        return
+                    }
+                }
+                // Fonte NNTP que abriu e caiu na leitura. O erro do motor vem embrulhado no do player, então sobe a cadeia até achá-lo.
+                if (playVia == "nntp") {
+                    failReason = generateSequence(error.cause) { it.cause }
+                        .filterIsInstance<com.joabtv.app.data.usenet.UsenetException>().firstOrNull()?.message
+                    // A mesma versão em outro indexador entra antes de a fonte ser dada por perdida, do ponto em que o vídeo estava.
+                    val pb = usenetPlayback
+                    val url = streamUrl
+                    if (pb != null && url != null && pb.alt + 1 < pb.alts) {
+                        usenetSkip = url to pb.alt + 1
+                        toastMsg = (failReason?.let { "$it. Tentando" } ?: "Essa cópia falhou. Tentando") + " a de outro indexador."
+                        pendingSeekMs = maxOf(pendingSeekMs, position); didSeek = false
+                        reloadToken++
                         return
                     }
                 }
@@ -1251,8 +1271,9 @@ private fun PlayerScreenContent(s: PlayerSession) = with(s) {
         // As ações continuam acessíveis quando a fonte falha.
         if (sourceFailed) SourceFailedOverlay(
             onSources = { sourceFailed = false; openDpadPanel("sources") },
-            onRetry = { sourceFailed = false; pendingSeekMs = position; didSeek = false; reloadToken++ },
+            onRetry = { sourceFailed = false; usenetSkip = null; pendingSeekMs = position; didSeek = false; reloadToken++ },
             onBack = onBack,
+            reason = failReason,
         )
 
         if (syncBarOpen && extUrl != null && !inPip) {
@@ -1419,6 +1440,8 @@ internal class PlayerSession(
     var debridStatus by run { mutableStateOf<String?>(null) }
     // Motor NNTP aberto para a fonte atual. Fecha ao trocar de fonte e ao sair do player.
     var usenetPlayback by run { mutableStateOf<com.joabtv.app.data.usenet.UsenetPlayback?>(null) }
+    // Fonte NNTP e quantas cópias dela (a mesma versão em outros indexadores) já caíram. A reabertura pula essas.
+    var usenetSkip by run { mutableStateOf<Pair<String, Int>?>(null) }
     // Episódio cujo SUCESSOR já foi pré-carregado (1x por episódio).
     var prefetchedEp by run { mutableIntStateOf(-1) }
     // Auto-fallback de FONTE (filme): fonte direta com erro OU que não inicia → tenta a próxima.
@@ -1426,6 +1449,8 @@ internal class PlayerSession(
     var movieErrored by run { mutableStateOf(false) }
     // Nenhuma fonte tocável (todas falharam/mortas) → overlay + volta ao detalhe (não trava no preto).
     var sourceFailed by run { mutableStateOf(false) }
+    // Motivo que o motor NNTP deu para a fonte que falhou. Aparece no aviso de fonte indisponível e zera a cada tentativa nova.
+    var failReason by run { mutableStateOf<String?>(null) }
     var reloadToken by run { mutableIntStateOf(0) }
     var autoSwitchSources by run { mutableStateOf(progressVm.autoSwitchSources) }
     // URL que chegou em STATE_READY por último. Dispara a checagem de duração e a subida de qualidade.

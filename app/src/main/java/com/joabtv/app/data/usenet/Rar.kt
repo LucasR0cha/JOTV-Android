@@ -76,13 +76,17 @@ object RarReader {
         Long.MAX_VALUE
     }
 
-    /** [volumes] em ordem. Lança [RarCompressedException] ou [RarEncryptedException] quando não dá para tocar. */
-    fun open(volumes: List<ByteSource>): RarStoredFile {
+    /**
+     * [volumes] em ordem. Lança [RarCompressedException] ou [RarEncryptedException] quando não dá para tocar. Com episódio
+     * pedido ([want]) vale o arquivo de dentro que tem o episódio no nome, e arquivo de outro episódio é recusado em vez
+     * de tocar no lugar.
+     */
+    fun open(volumes: List<ByteSource>, want: EpisodeWant? = null): RarStoredFile {
         if (volumes.isEmpty()) throw UsenetException("RAR sem volumes")
         val first = entries(volumes[0], stopAt = null)
-        val target = first.filter { VIDEO.containsMatchIn(it.name) }.maxByOrNull { it.unpackedSize }
-            ?: first.maxByOrNull { it.unpackedSize }
-            ?: throw UsenetException("Nenhum arquivo dentro do RAR")
+        val inside = first.filter { VIDEO.containsMatchIn(it.name) }.ifEmpty { first }.map { Playable("entry", it.name, it.unpackedSize, it) }
+        if (inside.isEmpty()) throw UsenetException("Nenhum arquivo dentro do RAR")
+        val target = NzbParser.choose(inside, want).item
         if (target.encrypted) throw RarEncryptedException()
         if (!target.stored) throw RarCompressedException()
         val extents = arrayListOf(RarExtent(volumes[0], target.dataOffset, target.packedSize))

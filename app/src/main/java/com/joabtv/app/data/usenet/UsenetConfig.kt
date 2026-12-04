@@ -26,7 +26,15 @@ data class UsenetServer(
     override fun toString() = "UsenetServer(host=$host, port=$port, tls=$tls, user=$user, connections=$connections, priority=$priority)"
 }
 
-data class UsenetIndexer(val name: String, val url: String, val apiKey: String, val enabled: Boolean = true) {
+/**
+ * [apiPath] é o caminho da API depois do endereço, como o API Path do Sonarr. Nulo vale /api, e vazio quer dizer que o
+ * endereço já é o da API (alguns indexadores exigem o caminho e outros não).
+ */
+data class UsenetIndexer(
+    val name: String, val url: String, val apiKey: String, val enabled: Boolean = true, val apiPath: String? = null,
+    /** De 1 (a mais alta) a 5. Quando dois indexadores têm a mesma versão, o NZB sai do de número menor e o outro fica de reserva. */
+    val priority: Int = 1,
+) {
     override fun toString() = "UsenetIndexer(name=$name, url=${NewznabClient.redact(url)})"
 }
 
@@ -44,7 +52,10 @@ data class UsenetConfig(
             }
         })
         .put("indexers", JSONArray().apply {
-            indexers.forEach { put(JSONObject().put("n", it.name).put("url", it.url).put("k", it.apiKey).put("on", it.enabled)) }
+            indexers.forEach { x ->
+                put(JSONObject().put("n", x.name).put("url", x.url).put("k", x.apiKey).put("on", x.enabled).put("pr", x.priority)
+                    .also { o -> x.apiPath?.let { o.put("ap", it) } })
+            }
         })
         .put("ua", userAgent)
 
@@ -63,7 +74,8 @@ data class UsenetConfig(
                 },
                 (0 until i.length()).mapNotNull { n ->
                     val x = i.optJSONObject(n) ?: return@mapNotNull null
-                    UsenetIndexer(x.optString("n"), x.optString("url"), x.optString("k"), x.optBoolean("on", true)).takeIf { it.url.isNotBlank() }
+                    UsenetIndexer(x.optString("n"), x.optString("url"), x.optString("k"), x.optBoolean("on", true),
+                        if (x.has("ap")) x.optString("ap").trim().take(100) else null, x.optInt("pr", 1).coerceIn(1, 5)).takeIf { it.url.isNotBlank() }
                 },
                 NewznabClient.cleanUserAgent(o.optString("ua")),
             )

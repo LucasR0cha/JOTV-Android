@@ -11,11 +11,23 @@ data class NzbFile(val subject: String, val name: String, val groups: List<Strin
     val bytes: Long get() = segments.sumOf { it.bytes }
 }
 
-/** O que dá para tocar de um NZB. Um vídeo solto ou um conjunto de volumes RAR já em ordem. */
+/** O que dá para tocar de um NZB. Um vídeo solto, um conjunto de volumes RAR já em ordem ou um vídeo cortado em partes. */
 sealed class NzbPick {
     data class Direct(val file: NzbFile) : NzbPick()
     data class Rar(val volumes: List<NzbFile>) : NzbPick()
+    /** Vídeo cortado sem arquivo compactado (Filme.mkv.001, .002). [name] é o nome sem o número. */
+    data class Split(val name: String, val parts: List<NzbFile>) : NzbPick()
 }
+
+/** Episódio pedido, para pacote de temporada abrir o arquivo certo. [season] nulo aceita qualquer temporada. */
+data class EpisodeWant(val season: Int?, val episode: Int)
+
+/** O episódio pedido não está no lançamento, ou os nomes não deixam saber qual arquivo é ele. */
+class EpisodeNotFoundException(episode: Int, videos: Int) :
+    UsenetException("Não achei o episódio $episode neste lançamento ($videos ${if (videos == 1) "vídeo" else "vídeos"})")
+
+/** Um vídeo do lançamento na hora da escolha. [kind] é direct, rar, split ou entry (arquivo de dentro do RAR). */
+class Playable<T>(val kind: String, val name: String, val bytes: Long, val item: T)
 
 object NzbParser {
     private val VIDEO = setOf("mkv", "mp4", "avi", "m4v", "ts", "m2ts", "mov", "wmv", "webm", "mpg", "mpeg", "vob")
@@ -126,24 +138,133 @@ object NzbParser {
     }
 
     /**
-     * Escolhe o que tocar. Vale o maior entre o vídeo solto e o conjunto de RAR, assim a amostra (sample) perde
-     * para o lançamento inteiro. par2, nfo, sfv e o resto ficam de fora.
+     * Episódios que o nome diz ter, como pares (temporada, episódio). Lê S01E02, S01E02E03, S01E02-E04, S01E02-04 e 1x02.
+     * Varredura à mão, a mesma nos outros motores (contrato em docs/superpowers/specs, Usenet de 03/12/2026).
      */
-    fun pick(files: List<NzbFile>): NzbPick = pickByName(files) ?: throw UsenetException("Nenhum vídeo neste NZB")
-
-    /** Igual ao [pick], mas sem nome de vídeo nem de RAR devolve null. Aí o motor olha o conteúdo (NZB ofuscado). */
-    fun pickByName(files: List<NzbFile>): NzbPick? {
-        val video = files.filter { isVideo(it.name) && !it.name.contains("sample", true) }.maxByOrNull { it.bytes }
-            ?: files.filter { isVideo(it.name) }.maxByOrNull { it.bytes }
-        val rarSet = files.filter { isRarVolume(it.name) }.groupBy { rarBase(it.name) }.values
-            .maxByOrNull { set -> set.sumOf { it.bytes } }
-            ?.sortedBy { volumeOrder(it.name) }
-        val rarBytes = rarSet?.sumOf { it.bytes } ?: 0L
-        return when {
-            rarSet != null && rarBytes > (video?.bytes ?: 0L) -> NzbPick.Rar(rarSet)
-            video != null -> NzbPick.Direct(video)
-            else -> null
+    fun episodesOf(name: String): List<Pair<Int, Int>> {
+        val s = name.lowercase()
+        val n = s.length
+        val out = ArrayList<Pair<Int, Int>>()
+        fun digit(k: Int) = k < n && s[k] in '0'..'9'
+        fun alnum(k: Int) = s[k] in '0'..'9' || s[k] in 'a'..'z'
+        fun sep(k: Int) = k < n && (s[k] == ' ' || s[k] == '.' || s[k] == '_' || s[k] == '-')
+        fun at(k: Int) = if (k < n) s[k] else '\u0000'
+        /** Fim dos dígitos que começam em k, com no máximo max. */
+        fun digits(k: Int, max: Int): Int { var e = k; while (e - k < max && digit(e)) e++; return e }
+        var i = 0
+        while (i < n) {
+            if (i > 0 && alnum(i - 1)) { i++; continue }
+            if (s[i] == 's') {
+                val a = digits(i + 1, 4)
+                var b = a
+                if (a == i + 1) { i++; continue }
+                while (sep(b)) b++
+                if (at(b) != 'e') { i++; continue }
+                var k = digits(b + 1, 4)
+                if (k == b + 1 || digit(k)) { i++; continue }
+                val season = s.substring(i + 1, a).toInt()
+                var ep = s.substring(b + 1, k).toInt()
+                out += season to ep
+                while (true) {
+                    // E03 colado ou depois de um separador que não seja o hífen.
+                    var j = if (sep(k) && s[k] != '-') k + 1 else k
+                    if (at(j) == 'e') {
+                        val e2 = digits(j + 1, 4)
+                        if (e2 == j + 1 || digit(e2)) break
+                        ep = s.substring(j + 1, e2).toInt()
+                        out += season to ep
+                        k = e2
+                        continue
+                    }
+                    // Faixa, -E04 ou -04. O número tem de fechar em separador ou no fim, para -720p e -10bit não virarem episódio.
+                    if (at(k) != '-') break
+                    j = if (at(k + 1) == 'e') k + 2 else k + 1
+                    val e2 = digits(j, 3)
+                    if (e2 == j || (e2 < n && !sep(e2))) break
+                    val last = s.substring(j, e2).toInt()
+                    if (last <= ep || last - ep > 60) break
+                    while (ep < last) out += season to ++ep
+                    k = e2
+                }
+                i = k
+            } else if (digit(i)) {
+                val x = digits(i, 2)
+                if (at(x) != 'x') { i = digits(i, 12); continue }
+                val y = digits(x + 1, 3)
+                if (y - x - 1 >= 2 && !digit(y)) out += s.substring(i, x).toInt() to s.substring(x + 1, y).toInt()
+                i = y
+            } else i++
         }
+        return out
+    }
+
+    private fun hasEpisode(name: String, want: EpisodeWant) =
+        episodesOf(name).any { it.second == want.episode && (want.season == null || it.first == want.season) }
+
+    /** O maior. No empate fica o primeiro tipo da lista (vídeo solto antes de conjunto) e, dentro do tipo, o último. */
+    private fun <T> biggestOf(list: List<Playable<T>>): Playable<T> {
+        var best = list[0]
+        for (p in list) if (p.bytes > best.bytes || (p.bytes == best.bytes && p.kind == best.kind)) best = p
+        return best
+    }
+
+    /**
+     * Entre os vídeos do lançamento, o do episódio pedido. Sem episódio pedido vale o maior. Nome com outro episódio nunca
+     * toca no lugar do pedido, para pacote de temporada não abrir o episódio errado. Sem marca nenhuma vale o vídeo que
+     * está sozinho ou que domina (o episódio e os extras).
+     */
+    fun <T> choose(list: List<Playable<T>>, want: EpisodeWant?): Playable<T> {
+        if (want == null || want.episode <= 0) return biggestOf(list)
+        val hits = list.filter { hasEpisode(it.name, want) }
+        if (hits.isNotEmpty()) return biggestOf(hits)
+        if (list.none { episodesOf(it.name).isNotEmpty() }) {
+            val top = biggestOf(list)
+            val second = list.filter { it !== top }.maxOfOrNull { it.bytes } ?: 0L
+            if (top.bytes >= 2 * second) return top
+        }
+        throw EpisodeNotFoundException(want.episode, list.size)
+    }
+
+    private fun isSample(name: String) = name.contains("sample", true)
+
+    private val SPLIT = Regex("""^(.+)\.(\d{3})$""")
+
+    /** "Filme.mkv.001" vira ("Filme.mkv", 1), quando o nome sem o número é de vídeo (vídeo cortado sem arquivo compactado). */
+    fun splitOf(name: String): Pair<String, Int>? =
+        SPLIT.find(name)?.let { m -> m.groupValues[1].takeIf(::isVideo)?.let { it to m.groupValues[2].toInt() } }
+
+    /**
+     * Escolhe o que tocar. Sem episódio pedido vale o maior entre o vídeo solto e os conjuntos, assim a amostra (sample)
+     * perde para o lançamento inteiro. Com episódio vale o do nome. par2, nfo, sfv e o resto ficam de fora.
+     */
+    fun pick(files: List<NzbFile>, want: EpisodeWant? = null): NzbPick =
+        pickByName(files, want) ?: throw UsenetException("Nenhum vídeo neste NZB")
+
+    /** Igual ao [pick], mas sem nome de vídeo nem de conjunto devolve null. Aí o motor olha o conteúdo (NZB ofuscado). */
+    fun pickByName(files: List<NzbFile>, want: EpisodeWant? = null): NzbPick? {
+        val list = ArrayList<Playable<NzbPick>>()
+        val sets = LinkedHashMap<String, MutableList<NzbFile>>()
+        val splits = LinkedHashMap<String, MutableList<NzbFile>>()
+        for (f in files) {
+            val sp = splitOf(f.name)
+            when {
+                sp != null -> splits.getOrPut(sp.first.lowercase()) { ArrayList() } += f
+                isRarVolume(f.name) -> sets.getOrPut(rarBase(f.name)) { ArrayList() } += f
+                isVideo(f.name) -> list += Playable("direct", f.name, f.bytes, NzbPick.Direct(f))
+            }
+        }
+        sets.forEach { (base, set) ->
+            val volumes = set.sortedBy { volumeOrder(it.name) }
+            list += Playable("rar", base, volumes.sumOf { it.bytes }, NzbPick.Rar(volumes))
+        }
+        splits.values.forEach { set ->
+            val parts = set.sortedBy { splitOf(it.name)!!.second }
+            val name = splitOf(parts[0].name)!!.first
+            list += Playable("split", name, parts.sumOf { it.bytes }, NzbPick.Split(name, parts))
+        }
+        if (list.isEmpty()) return null
+        val real = list.filter { !isSample(it.name) }
+        return choose(real.ifEmpty { list }, want).item
     }
 }
 

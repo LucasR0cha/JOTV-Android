@@ -37,15 +37,15 @@ object UsenetTestKit {
         return o.toByteArray()
     }
 
-    /** Parte o arquivo em artigos yEnc e devolve o NzbFile e o mapa message-id para corpo. */
-    fun article(name: String, data: ByteArray, partSize: Int, prefix: String = name): Pair<NzbFile, Map<String, ByteArray>> {
+    /** Parte o arquivo em artigos yEnc e devolve o NzbFile e o mapa message-id para corpo. [yname] é o nome no cabeçalho do yEnc. */
+    fun article(name: String, data: ByteArray, partSize: Int, prefix: String = name, yname: String = name): Pair<NzbFile, Map<String, ByteArray>> {
         val parts = (data.size + partSize - 1) / partSize
         val map = HashMap<String, ByteArray>()
         val segs = (0 until parts).map { i ->
             val from = i * partSize
             val chunk = data.copyOfRange(from, minOf(from + partSize, data.size))
             val id = "$prefix.$i@teste"
-            val body = yenc(name, data.size.toLong(), i + 1, parts, from.toLong(), chunk)
+            val body = yenc(yname, data.size.toLong(), i + 1, parts, from.toLong(), chunk)
             map[id] = body
             NzbSegment(i + 1, body.size.toLong(), id)
         }
@@ -134,6 +134,11 @@ object UsenetTestKit {
         private val articles: Map<String, ByteArray>,
         private val user: String? = null,
         private val pass: String? = null,
+        private val beforeBody: (String) -> Unit = {},
+        /** Ids que respondem 451 (artigo retirado). */
+        private val gone: Set<String> = emptySet(),
+        /** Quantos BODY cortam a conexão no meio do artigo antes de o servidor voltar a entregar. */
+        val drop: AtomicInteger = AtomicInteger(0),
     ) : Closeable {
         private val ss = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
         val port: Int get() = ss.localPort
@@ -174,8 +179,16 @@ object UsenetTestKit {
                         val art = articles[id]
                         when {
                             !authed -> say("480 login")
+                            id in gone -> say("451 retirado")
                             art == null -> say("430 sem artigo")
+                            drop.get() > 0 && drop.getAndDecrement() > 0 -> {
+                                out.write("222 0 <$id>\r\n".toByteArray(Charsets.ISO_8859_1))
+                                out.write(art, 0, art.size / 2)
+                                out.flush()
+                                return
+                            }
                             else -> {
+                                beforeBody(id)
                                 val o = ByteArrayOutputStream()
                                 o.write("222 0 <$id>\r\n".toByteArray(Charsets.ISO_8859_1))
                                 var start = 0

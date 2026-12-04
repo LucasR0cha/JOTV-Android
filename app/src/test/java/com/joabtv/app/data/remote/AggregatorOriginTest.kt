@@ -18,10 +18,11 @@ class AggregatorOriginTest {
         assertEquals("Meteor", aggregatorOrigin("🔰 [TB] ⚡ • 🧩 Meteor +1 • 🟣 4K UHD • ₈₅₅₅₀"))
     }
 
-    @Test fun `filtro usa o addon de dentro e o resto usa o proprio addon`() {
+    @Test fun `filtro junta o agregador numa pilula so e o cartao segue mostrando o addon de dentro`() {
         val aio = StremioStream("x", "https://a", addon = "AIOStreams", aggregator = true, origin = "Comet")
         val plain = StremioStream("x", "https://b", addon = "Torrentio")
-        assertEquals("Comet", aio.filterAddon)
+        // Pedido de 03/12/2026. O filtro é por addon instalado, e o agregador não se abre nos addons de dentro.
+        assertEquals("AIOStreams", aio.filterAddon)
         assertEquals("Torrentio", plain.filterAddon)
         assertEquals("Comet", releaseInfo(aio, "").addon)
         assertEquals("Torrentio", releaseInfo(plain, "").addon)
