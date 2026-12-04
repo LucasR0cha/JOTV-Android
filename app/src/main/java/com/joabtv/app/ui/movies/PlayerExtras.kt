@@ -6,16 +6,21 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import com.joabtv.app.data.local.ExtAudioPick
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
@@ -444,3 +449,38 @@ internal fun envelopeRenderers(context: android.content.Context, env: SyncEnvelo
         override fun buildAudioSink(context: android.content.Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink? =
             super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams)?.let { EnvelopeSink(it, env) }
     }.setEnableDecoderFallback(true)
+
+/**
+ * Legendas embutidas de um arquivo com o horário de cada fala (SubtitleSync), lidas em pedaços pelo mesmo caminho de
+ * dados do player. Só o índice do MKV é lido, o player não é tocado e nada vai para a tela. Lista vazia quando não há
+ * o que ler. O cancelamento da corrotina interrompe a leitura em andamento.
+ */
+@OptIn(UnstableApi::class)
+internal suspend fun embeddedSubs(factory: DataSource.Factory, uri: android.net.Uri): List<SubTrack> {
+    // Servidor que ignora o pedido de um pedaço manda o arquivo desde o começo, e o caminho de dados leria tudo até
+    // chegar ao índice. A primeira leitura diz se ele atende por pedaço, e só então o índice é buscado.
+    var ranged = uri.scheme?.lowercase() !in setOf("http", "https")
+    return SubtitleSync.index { from, len ->
+        if (from > 0 && !ranged) throw java.io.IOException("Servidor sem leitura por pedaço")
+        runInterruptible(Dispatchers.IO) {
+            val source = factory.createDataSource()
+            try {
+                source.open(DataSpec.Builder().setUri(uri).setPosition(from).setLength(len.toLong()).build())
+                if (source.responseHeaders.keys.any { it.equals("Content-Range", ignoreCase = true) }) ranged = true
+                val out = ByteArray(len)
+                var got = 0
+                while (got < len) {
+                    val n = source.read(out, got, len - got)
+                    if (n == C.RESULT_END_OF_INPUT) break
+                    got += n
+                }
+                if (got == len) out else out.copyOf(got)
+            } catch (e: HttpDataSource.InvalidResponseCodeException) {
+                // Pedaço além do fim do arquivo vale como leitura vazia.
+                if (e.responseCode == 416) ByteArray(0) else throw e
+            } finally {
+                runCatching { source.close() }
+            }
+        }
+    }
+}

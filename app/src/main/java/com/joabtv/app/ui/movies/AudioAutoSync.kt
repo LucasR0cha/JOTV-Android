@@ -34,6 +34,10 @@ private const val MIN_OVERLAP = 1_500
 private const val PARTIAL = 500
 /** Vizinhança do pico que não conta como segundo pico (0,3 s). */
 private const val EXCL = 30
+/** Com a pista da legenda, o pico só é procurado a até 2 s dela. */
+private const val NEAR_SPAN = 200
+/** E o trecho em comum mínimo cai para 8 s. */
+private const val NEAR_OVERLAP = 800
 private const val BANDS = 3
 
 /**
@@ -228,15 +232,18 @@ class AudioDelayFinder {
     private var xr = DoubleArray(0); private var xi = DoubleArray(0)
     private var yr = DoubleArray(0); private var yi = DoubleArray(0)
 
-    /** Atraso entre o que já tocou de [ext] e de [main], ou null sem histórico que dê para comparar. */
-    fun find(main: SyncEnvelope, ext: SyncEnvelope): SyncGuess? {
+    /**
+     * Atraso entre o que já tocou de [ext] e de [main], ou null sem histórico que dê para comparar. [near] é a pista
+     * da legenda (SubtitleSync), o atraso em segundos em volta do qual o pico é procurado. Sem ela vale a busca inteira.
+     */
+    fun find(main: SyncEnvelope, ext: SyncEnvelope, near: Double? = null): SyncGuess? {
         val last = ext.last() ?: return null
         val e = ext.window(last - EXT_SYNC_FRAMES + 1, last) ?: return null
         val m = main.window(e.start - MAX_LAG, last + MAX_LAG) ?: return null
-        return find(m, e)
+        return find(m, e, near)
     }
 
-    internal fun find(main: Frames, ext: Frames): SyncGuess? {
+    internal fun find(main: Frames, ext: Frames, near: Double? = null): SyncGuess? {
         val (x, mx) = flux(ext)
         val (y, my) = flux(main)
         val tx = ext.size; val ty = main.size
@@ -275,9 +282,14 @@ class AudioDelayFinder {
         val valid = BooleanArray(len)
         val loose = BooleanArray(len)
         var nValid = 0
+        // Com a pista, só os atrasos a até NEAR_SPAN dela disputam o pico e o segundo pico. j0 é o atraso da pista.
+        val hinted = near != null && near.isFinite()
+        val overlap = if (hinted) NEAR_OVERLAP else MIN_OVERLAP
+        val j0 = if (hinted) Math.round(near!! * SYNC_FPS).toInt() - (main.start - ext.start) + (tx - 1) else 0
+        fun inside(q: Int) = !hinted || abs(q - j0) <= NEAR_SPAN
         for (j in 0 until len) {
             loose[j] = cnt[j] >= PARTIAL - 0.5
-            valid[j] = cnt[j] >= MIN_OVERLAP - 0.5
+            valid[j] = cnt[j] >= overlap - 0.5
             if (valid[j]) nValid++
             if (loose[j]) score[j] = num[j] / sqrt(max(sx2[j] * sy2[j], 1e-12)) * sqrt(max(cnt[j], 0.0) / cmax)
         }
@@ -288,9 +300,10 @@ class AudioDelayFinder {
             var k = 0
             for (j in 0 until len) if (valid[j]) {
                 vals[k++] = score[j]
-                if (p < 0 || score[j] > score[p]) p = j
+                if (inside(j) && (p < 0 || score[j] > score[p])) p = j
             }
         }
+        if (p < 0) return null
         vals.sort()
         val med = median(vals)
         for (i in vals.indices) vals[i] = abs(vals[i] - med)
@@ -303,7 +316,7 @@ class AudioDelayFinder {
             if (den < 0) frac = (0.5 * (a - c) / den).coerceIn(-0.5, 0.5)
         }
         var second = -9.0
-        for (j in 0 until len) if (loose[j] && abs(j - p) > EXCL && score[j] > second) second = score[j]
+        for (j in 0 until len) if (loose[j] && inside(j) && abs(j - p) > EXCL && score[j] > second) second = score[j]
         // Quadro i da outra fonte casa com o quadro i+k do vídeo, com k = j-(tx-1).
         val k = p - (tx - 1) + frac
         val delay = (main.start + k - ext.start) / SYNC_FPS

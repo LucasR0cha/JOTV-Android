@@ -138,9 +138,14 @@ private fun audioTrackLabel(group: androidx.media3.common.Tracks.Group, index: I
     return f?.label ?: byLang ?: "Faixa ${index + 1}"
 }
 
-/** Fonte de mídia com o DNS do app, os cabeçalhos da fonte e arquivos locais. */
+/**
+ * Caminho de dados do player, com o DNS do app, os cabeçalhos da fonte e arquivos locais. [metered] põe os bytes na
+ * conta da velocidade da tela. A leitura do índice de legendas (embeddedSubs) usa o mesmo caminho, fora dessa conta.
+ */
 @OptIn(UnstableApi::class)
-private fun mediaSourceFactory(context: android.content.Context, headers: Map<String, String> = emptyMap()): DefaultMediaSourceFactory {
+private fun dataSourceFactory(
+    context: android.content.Context, headers: Map<String, String> = emptyMap(), metered: Boolean = true,
+): androidx.media3.datasource.DataSource.Factory {
     // O torrent local tem cliente próprio. As fontes remotas usam o DNS do app.
     val calls = object : okhttp3.Call.Factory {
         override fun newCall(request: okhttp3.Request) =
@@ -148,11 +153,15 @@ private fun mediaSourceFactory(context: android.content.Context, headers: Map<St
     }
     val http = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(calls)
         .setDefaultRequestProperties(playbackHeaders(headers))
-        .setTransferListener(MediaSpeed.listener)
+    if (metered) http.setTransferListener(MediaSpeed.listener)
     // DefaultDataSource delega file://, content:// e asset:// para as fontes locais.
-    return DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(context, http))
-        .setLoadErrorHandlingPolicy(SilentLinkPolicy)
+    return androidx.media3.datasource.DefaultDataSource.Factory(context, http)
 }
+
+/** Fonte de mídia com o DNS do app, os cabeçalhos da fonte e arquivos locais. */
+@OptIn(UnstableApi::class)
+private fun mediaSourceFactory(context: android.content.Context, headers: Map<String, String> = emptyMap()): DefaultMediaSourceFactory =
+    DefaultMediaSourceFactory(dataSourceFactory(context, headers)).setLoadErrorHandlingPolicy(SilentLinkPolicy)
 
 /** Nome curto da fonte para avisos ("FrostStream · Servidor Neon · Dublado"). */
 private fun extName(src: MoviePlayerSource, title: String) =
@@ -323,6 +332,9 @@ private fun PlayerSourceEffects(s: PlayerSession) = with(s) {
         triedUrls += url
         // Outro vídeo tem outro tempo. O que o ajuste sozinho ouviu do anterior não serve mais.
         mainEnvelope.clear(); stopAutoSync()
+        // O vídeo pelo motor NNTP do app fica sem a pista da legenda. Uma segunda leitura no fim do arquivo
+        // atrapalharia a antecipação do que está tocando.
+        mainData = null
         debridStatus = null
         movieStarted = false
         movieErrored = false
@@ -401,6 +413,8 @@ private fun PlayerSourceEffects(s: PlayerSession) = with(s) {
             val mime = recovery?.mimeType ?: sniffedMime[play]
             playingUri = play; playingHeaders = playbackHeaders
             val item = mediaItemFor(context, recovery?.url ?: play).buildUpon().apply { if (mime != null) setMimeType(mime) }.build()
+            // Arquivo direto. O ajuste sozinho lê os horários da legenda embutida dele pelo mesmo caminho de dados.
+            if (mime == null) item.localConfiguration?.uri?.let { mainData = dataSourceFactory(context, playbackHeaders, metered = false) to it }
             exoPlayer.setMediaSource(mediaSourceFactory(context, playbackHeaders).createMediaSource(item))
             exoPlayer.prepare()
             if (!didSeek && pendingSeekMs > 0) { exoPlayer.seekTo(pendingSeekMs); didSeek = true }
@@ -1527,6 +1541,24 @@ internal class PlayerSession(
     private var extEnvelope: SyncEnvelope? = null
     private val delayFinder = AudioDelayFinder()
     private var autoJob: kotlinx.coroutines.Job? = null
+    // Pista da legenda. O índice do MKV guarda o horário de cada fala, e a diferença entre o horário da mesma fala no
+    // vídeo e na outra fonte é o atraso do som (SubtitleSync). Só os horários são lidos, por fora do player, e a
+    // legenda da tela não muda.
+    /** Caminho de dados e endereço do vídeo que toca, para ler o índice dele. Null quando não é arquivo direto. */
+    var mainData: Pair<androidx.media3.datasource.DataSource.Factory, android.net.Uri>? = null
+    private var extData: Pair<androidx.media3.datasource.DataSource.Factory, android.net.Uri>? = null
+    /** Legendas do vídeo que toca, guardadas enquanto o vídeo for o mesmo. */
+    private var mainSubs: Pair<android.net.Uri, kotlinx.coroutines.Deferred<List<SubTrack>?>>? = null
+    /** Comparação das legendas dos dois arquivos. [guess] é o atraso achado com segurança, e [applied] diz que ele já foi usado. */
+    private class SubTry(val generation: Long) {
+        var guess: SubGuess? = null
+        var done = false
+        var applied = false
+        var job: kotlinx.coroutines.Job? = null
+    }
+    private var subTry: SubTry? = null
+    /** Som de outra fonte que já entrou (a geração dele). Antes disso a legenda põe o atraso sem aviso. */
+    private var extReadyGeneration = -1L
     /** O ajuste sozinho está ouvindo. O botão gira e não aceita outro toque. */
     var autoBusy by run { mutableStateOf(false) }
     /** Resultado do último ajuste sozinho, mostrado na barra de sincronia. */
@@ -1680,14 +1712,68 @@ internal class PlayerSession(
         extSync?.release()
         extSync = null; extSource = null; extUrl = null; extHeld = false; extPreparing = false; syncBarOpen = false
         extEnvelope = null
+        extData = null
+        subTry?.job?.cancel(); subTry = null
     }
     fun stopAutoSync() { autoJob?.cancel(); autoJob = null; autoBusy = false; autoNote = "" }
+
+    /** Legendas do vídeo que toca. Ficam guardadas enquanto o vídeo for o mesmo, e leitura que falhou é tentada de novo. */
+    private fun mainSubsAsync(): kotlinx.coroutines.Deferred<List<SubTrack>?>? {
+        val (factory, uri) = mainData ?: return null
+        mainSubs?.takeIf { it.first == uri }?.let { return it.second }
+        lateinit var job: kotlinx.coroutines.Deferred<List<SubTrack>?>
+        job = scope.async(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            val tracks = runCatching { embeddedSubs(factory, uri) }.getOrNull()
+            if (tracks == null && mainSubs?.second === job) mainSubs = null
+            tracks
+        }
+        mainSubs = uri to job
+        job.start()
+        return job
+    }
+
+    /**
+     * Começa a comparar as legendas do vídeo e da outra fonte, em paralelo com o que estiver acontecendo. Null quando
+     * um dos dois não é arquivo direto. [fresh] é a escolha de uma fonte nova como som. Nela, resposta que chega antes
+     * de o som entrar já põe o som no lugar.
+     */
+    private fun startSubTry(generation: Long, fresh: Boolean): SubTry? {
+        val (factory, uri) = extData ?: return null
+        val main = mainSubsAsync() ?: return null
+        val st = SubTry(generation)
+        subTry = st
+        st.job = scope.launch {
+            val g = runCatching {
+                kotlinx.coroutines.withTimeout(20_000) {
+                    val other = async { embeddedSubs(factory, uri) }
+                    val mine = main.await().orEmpty()
+                    val theirs = other.await()
+                    val around = exoPlayer.currentPosition / 1000.0
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { SubtitleSync.find(mine, theirs, around) }
+                }
+            }.getOrNull()
+            ensureActive()
+            android.util.Log.i("ExtAudio", "pista da legenda $g")
+            st.guess = g?.takeIf { it.sure }
+            st.done = true
+            val sure = st.guess ?: return@launch
+            if (fresh && subTry === st && generation == extGeneration && extReadyGeneration != generation &&
+                audioDelay == 0.0 && kotlin.math.abs(sure.delaySec) > 0.04) {
+                audioDelay = sure.delaySec
+                st.applied = true
+            }
+        }
+        return st
+    }
     fun extSelected(src: MoviePlayerSource): Boolean = extUrl == src.url && extSource?.addon == src.addon && extSource?.stream?.headers == src.stream?.headers
     /** Por que [src] não serve como som de outra fonte, ou "" se serve. Magnet e NZB viram link direto pelo debrid. */
     fun extBlock(src: MoviePlayerSource): String =
         extAudioBlock(src.url, !src.stream?.nzbUrl.isNullOrBlank() || com.joabtv.app.data.remote.nzbLink(src.url) != null, episodeVm.debridLabel())
-    /** Liga o som de [src] com a imagem atual. [onDone] diz se deu certo. */
-    fun setExt(src: MoviePlayerSource, onDone: (Boolean) -> Unit) {
+    /**
+     * Liga o som de [src] com a imagem atual. [onDone] diz se deu certo. [sync] é a escolha de uma fonte nova, e aí as
+     * legendas dos dois arquivos já são comparadas enquanto o som abre.
+     */
+    fun setExt(src: MoviePlayerSource, sync: Boolean = false, onDone: (Boolean) -> Unit) {
         dropExt()
         val generation = extGeneration
         extSource = src
@@ -1721,6 +1807,9 @@ internal class PlayerSession(
                 return@launch giveUp("Este aparelho não toca torrent.")
             }
             if (generation != extGeneration || extUrl != src.url) return@launch
+            // Arquivo direto. O ajuste sozinho lê os horários da legenda embutida dele pelo mesmo caminho de dados.
+            if (resolved == null) item.localConfiguration?.uri?.let { extData = dataSourceFactory(context, headers, metered = false) to it }
+            if (sync) startSubTry(generation, fresh = true)
             val envelope = SyncEnvelope(EXT_SYNC_FRAMES)
             val ext = ExoPlayer.Builder(context)
                 .setRenderersFactory(envelopeRenderers(context, envelope))
@@ -1738,7 +1827,7 @@ internal class PlayerSession(
             extSync = ExtAudioSync(
                 exoPlayer, ext, scope, audioDelay,
                 onHold = { if (generation == extGeneration) extHeld = it },
-                onReady = { if (generation == extGeneration && extSelected(src)) { saveExt(); onDone(true) } },
+                onReady = { if (generation == extGeneration && extSelected(src)) { extReadyGeneration = generation; saveExt(); onDone(true) } },
                 onError = { msg ->
                     if (generation == extGeneration && extSelected(src)) { extSync = null; dropExt(); toastMsg = msg; onDone(false) }
                 },
@@ -1746,9 +1835,12 @@ internal class PlayerSession(
         }
     }
     /**
-     * Ajuste sozinho. Compara o som do vídeo com o da outra fonte e aplica o atraso achado. Só aceita
-     * duas respostas seguras iguais (até 30 ms), com 5 s de som entre uma e outra, e desiste se a
-     * pessoa mexer na sincronia no meio. [manual] veio do botão, senão é a tentativa de quando o som entra.
+     * Ajuste sozinho. Primeiro a legenda. A diferença entre o horário da mesma fala no vídeo e na outra fonte é o
+     * atraso do som (SubtitleSync), e a mesma legenda nos dois arquivos resolve na hora, sem ouvir nada. Depois o
+     * som. Compara o som do vídeo com o da outra fonte e aplica o atraso achado. Com a pista da legenda vale a
+     * primeira resposta segura. Sem ela, só duas respostas seguras iguais (até 30 ms), com 5 s de som entre uma e
+     * outra. Desiste se a pessoa mexer na sincronia no meio. [manual] veio do botão, senão é a tentativa de quando o
+     * som entra.
      */
     fun autoSync(manual: Boolean) {
         if (autoJob?.isActive == true) return
@@ -1756,37 +1848,66 @@ internal class PlayerSession(
         val generation = extGeneration
         autoBusy = true; autoNote = ""
         autoJob = scope.launch {
-            val mine = audioDelay
+            var mine = audioDelay
+            // A comparação das legendas (a da escolha da fonte, ou uma nova). prior é o atraso que ela achou, e moved
+            // diz que ela já mudou a sincronia nesta tentativa.
+            val st = subTry?.takeIf { it.generation == generation } ?: startSubTry(generation, fresh = false)
+            var prior: Double? = null
+            var moved = st?.applied == true
+            /** Usa o atraso que a legenda achou. Devolve true quando o ajuste acaba ali. */
+            fun useSub(g: SubGuess): Boolean {
+                prior = g.delaySec
+                // No botão quem decide o valor fino é o som. A legenda só mexe quando a diferença é grande.
+                if (kotlin.math.abs(g.delaySec - audioDelay) > 0.04) {
+                    audioDelay = g.delaySec; mine = g.delaySec; moved = true
+                }
+                // Legenda igual nos dois arquivos, na tentativa de quando o som entra. Não precisa ouvir.
+                return g.exact && !manual
+            }
+            // A legenda tem até 3 s para responder antes de a escuta começar. Resposta que chega depois é conferida a cada tentativa.
+            if (st != null && !st.done) kotlinx.coroutines.withTimeoutOrNull(3_000) { st.job?.join() }
             var prev: Double? = null
             var heard = 0L
             val limit = if (manual) 120_000L else 180_000L
             var found: Double? = null
-            var note: String
+            var note = ""
+            var hinted = 0
             while (true) {
                 // A pessoa mexeu na sincronia ou trocou o som. Vale o que ela fez.
                 if (generation != extGeneration || audioDelay != mine) { autoBusy = false; return@launch }
+                val sub = st?.guess
+                if (prior == null && sub != null && useSub(sub)) { found = sub.delaySec; break }
+                // A pista da legenda vale nas quatro primeiras tentativas. Se o som não confirma perto dela, a legenda de
+                // um dos arquivos pode estar fora de sincronia, e a busca volta a ser a inteira, com a regra das duas respostas.
+                val near = prior?.takeIf { hinted < 4 }
+                if (prior != null) hinted++
                 val blocked = mainEnvelope.blocked ?: ext.blocked
                 if (blocked != null) { note = blocked; break }
-                val g = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { delayFinder.find(mainEnvelope, ext) }
-                android.util.Log.i("ExtAudio", "ajuste sozinho depois de ${heard / 1000} s, $g")
+                val g = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { delayFinder.find(mainEnvelope, ext, near) }
+                android.util.Log.i("ExtAudio", "ajuste sozinho depois de ${heard / 1000} s, pista $near, $g")
                 if (g != null && g.sure) {
                     val p = prev
-                    if (p != null && kotlin.math.abs(p - g.delaySec) <= 0.03) { found = Math.round(g.delaySec * 1000) / 1000.0; note = ""; break }
+                    // Com a pista a primeira resposta segura vale. Sem ela, duas iguais.
+                    if (near != null || (p != null && kotlin.math.abs(p - g.delaySec) <= 0.03)) { found = Math.round(g.delaySec * 1000) / 1000.0; break }
                     prev = g.delaySec
                 } else prev = null
-                if (heard >= limit) { note = "Não achei com segurança. Ajuste com os botões."; break }
+                // Na tentativa de quando o som entra, com a legenda já aplicada, 45 s de escuta bastam.
+                if (heard >= (if (prior != null && !manual) 45_000L else limit)) { note = "Não achei com segurança. Ajuste com os botões."; break }
                 // Só conta o tempo com o vídeo tocando. Parado não chega som novo.
                 var waited = 0L
                 while (waited < 5_000) { delay(500); if (exoPlayer.isPlaying) waited += 500 }
                 heard += waited
             }
             if (generation != extGeneration || audioDelay != mine) { autoBusy = false; return@launch }
-            val d = found
+            // Sem resposta do som (ou som que o app não ouve), fica o atraso da legenda.
+            val d = found ?: prior
             if (d != null) {
-                // Na tentativa de quando o som entra, diferença pequena não vale um corte no som.
-                val changed = manual || kotlin.math.abs(d - audioDelay) > 0.04
-                if (changed) audioDelay = d
-                note = if (changed) "Achei. " + audioDelayLabel(d) + "." else "Os dois já estavam juntos."
+                // Na tentativa de quando o som entra, diferença pequena não vale um corte no som. Também não vale um
+                // segundo corte depois que a legenda já pôs o som no lugar.
+                val worth = manual || kotlin.math.abs(d - audioDelay) > 0.04
+                val changed = worth || moved
+                if (worth) audioDelay = d
+                note = if (changed) "Achei. " + audioDelayLabel(audioDelay) + "." else "Os dois já estavam juntos."
             }
             autoBusy = false
             autoNote = note
@@ -2316,7 +2437,7 @@ internal class PlayerSession(
                 if (extSelected(src)) return@TvPlayerAction
                 audioDelay = 0.0
                 toastMsg = "Carregando o som de ${extName(src, title)}…"
-                setExt(src) { ok ->
+                setExt(src, sync = true) { ok ->
                     if (ok) {
                         toastMsg = "Som de ${extName(src, title)}. Ouvindo os dois para acertar a sincronia."
                         autoSync(manual = false)

@@ -3,6 +3,7 @@ package com.joabtv.app.ui.movies
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.ByteBuffer
@@ -149,6 +150,25 @@ class AudioAutoSyncTest {
         val g = AudioDelayFinder().find(main, ext)
         println("filmes diferentes z=${g?.z} gap=${g?.gap}")
         assertFalse("aceitou dois áudios diferentes $g", g?.sure == true)
+    }
+
+    @Test
+    fun `pista da legenda acha com menos som e nao muda o atraso`() {
+        val me = Effects(1, 120.0)
+        val main = SyncEnvelope(MAIN_SYNC_FRAMES)
+        val ext = SyncEnvelope(EXT_SYNC_FRAMES)
+        // A legenda já pôs o som no lugar (7,35 s) e os dois lados tocaram os mesmos 12 s.
+        play(main, pcm(me.render(48_000, 20.0, 12.0, 5), speech(48_000, 12.0, 7), 2, false, 1.0), 48_000, 2, false, 20.0)
+        play(ext, pcm(me.render(44_100, 20.0, 12.0, 9), speech(44_100, 12.0, 11), 6, true, 0.5), 44_100, 6, true, 20.0 - 7.35)
+        val finder = AudioDelayFinder()
+        // A busca inteira pede 15 s em comum.
+        assertNull("sem a pista, 12 s não bastam", finder.find(main, ext))
+        val g = finder.find(main, ext, 7.3)
+        println("pista da legenda achou ${g?.delaySec} z=${g?.z} gap=${g?.gap}")
+        assertTrue("com a pista, 12 s bastam $g", g != null && g.sure)
+        assertEquals(7.35, g!!.delaySec, 0.005)
+        assertFalse("pista a 3 s do atraso certo não passa", finder.find(main, ext, 10.5)?.sure == true)
+        assertNull("pista sem som em comum não responde", finder.find(main, ext, 40.0))
     }
 
     @Test
