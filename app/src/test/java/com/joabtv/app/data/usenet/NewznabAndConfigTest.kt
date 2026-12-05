@@ -89,4 +89,19 @@ class NewznabAndConfigTest {
         assertEquals(UsenetConfig(), UsenetConfig.fromJson("lixo"))
         assertEquals(UsenetConfig(), UsenetConfig.fromJson(null))
     }
+
+    // Relato de 04/12. O provedor colado com https:// falhava, e os outros players pedem só o domínio.
+    @Test fun `endereco do provedor fica so com o dominio`() {
+        val cases = listOf(
+            "news.provedor.com" to "news.provedor.com", "https://news.provedor.com" to "news.provedor.com",
+            "https://news.provedor.com/" to "news.provedor.com", " nntps://news.provedor.com:563 " to "news.provedor.com",
+            "HTTPS://News.Provedor.com/caminho?x=1" to "News.Provedor.com", "eu:senha@news.provedor.com" to "news.provedor.com",
+            "news-beta.torbox.app:443" to "news-beta.torbox.app", "" to "", "https://" to "",
+        )
+        cases.forEach { (raw, host) -> assertEquals("endereço \"$raw\"", host, cleanUsenetHost(raw)) }
+        // Configuração já salva com https:// também passa a funcionar.
+        val saved = """{"servers":[{"h":"https://news.provedor.com/","p":563}],"indexers":[]}"""
+        assertEquals("news.provedor.com", UsenetConfig.fromJson(saved).servers.single().host)
+        assertTrue(UsenetConfig.fromJson("""{"servers":[{"h":"https://"}]}""").servers.isEmpty())
+    }
 }

@@ -54,15 +54,24 @@ class PlayerExtrasTest {
     }
 
     @Test
-    fun `correcao de deriva`() {
-        assertNull(driftSpeed(450, 1f))
-        assertNull(driftSpeed(-301, 1f))
-        assertEquals(1f, driftSpeed(10, 1f))
-        val ahead = driftSpeed(100, 1f)!!
-        val behind = driftSpeed(-100, 1f)!!
-        assertTrue(ahead < 1f && ahead >= 0.96f)
-        assertTrue(behind > 1f && behind <= 1.04f)
-        assertEquals(1.5f, driftSpeed(0, 1.5f))
+    fun `a imagem corre atras do som de outra fonte`() {
+        // Só diferença grande faz o som pular.
+        assertNull(imageSpeed(1_501, 1f))
+        assertNull(imageSpeed(-1_600, 1f))
+        assertEquals(1f, imageSpeed(10, 1f))
+        // Som adiantado, a imagem acelera. Som atrasado, a imagem segura.
+        val ahead = imageSpeed(100, 1f)!!
+        val behind = imageSpeed(-100, 1f)!!
+        assertTrue(ahead > 1f && ahead <= 1.04f)
+        assertTrue(behind < 1f && behind >= 0.96f)
+        // Até 0,3 s a correção vai a 4%, acima disso a 8%.
+        assertEquals(1.04f, imageSpeed(300, 1f))
+        assertEquals(0.96f, imageSpeed(-300, 1f))
+        assertEquals(1.08f, imageSpeed(450, 1f))
+        assertEquals(0.92f, imageSpeed(-1_500, 1f))
+        // A correção parte da velocidade em que o som toca.
+        assertEquals(1.5f, imageSpeed(0, 1.5f))
+        assertTrue(imageSpeed(100, 1.5f)!! > 1.5f)
     }
 
     @Test

@@ -158,10 +158,18 @@ private fun dataSourceFactory(
     return androidx.media3.datasource.DefaultDataSource.Factory(context, http)
 }
 
-/** Fonte de mídia com o DNS do app, os cabeçalhos da fonte e arquivos locais. */
+/**
+ * Fonte de mídia com o DNS do app, os cabeçalhos da fonte e arquivos locais. [audioOnly] é o tocador do som de outra
+ * fonte, que guarda só o som do arquivo (audioOnlyExtractors).
+ */
 @OptIn(UnstableApi::class)
-private fun mediaSourceFactory(context: android.content.Context, headers: Map<String, String> = emptyMap()): DefaultMediaSourceFactory =
-    DefaultMediaSourceFactory(dataSourceFactory(context, headers)).setLoadErrorHandlingPolicy(SilentLinkPolicy)
+private fun mediaSourceFactory(
+    context: android.content.Context, headers: Map<String, String> = emptyMap(), audioOnly: Boolean = false,
+): DefaultMediaSourceFactory {
+    val data = dataSourceFactory(context, headers)
+    return (if (audioOnly) DefaultMediaSourceFactory(data, audioOnlyExtractors()) else DefaultMediaSourceFactory(data))
+        .setLoadErrorHandlingPolicy(SilentLinkPolicy)
+}
 
 /** Nome curto da fonte para avisos ("FrostStream · Servidor Neon · Dublado"). */
 private fun extName(src: MoviePlayerSource, title: String) =
@@ -451,6 +459,9 @@ private fun PlayerSourceEffects(s: PlayerSession) = with(s) {
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 // Falha da melhoria de imagem não é falha da fonte. Desliga a melhoria e segue do mesmo ponto.
                 if (handleImageEffectError(error)) return
+                // Com o som de outra fonte, o som do vídeo só volta para o ajuste sozinho ouvir. Se ele não abrir junto
+                // com o de fora, a fonte não falhou. O vídeo segue sem ele.
+                if (extSync?.mainAudioFailed(error) == true) return
                 val uri = playingUri
                 if (uri != null && !movieStarted && !adaptiveTried && needsAdaptiveProbe(uri)) {
                     val causes = generateSequence(error.cause) { it.cause }.take(8).toList()
@@ -1813,8 +1824,9 @@ internal class PlayerSession(
             val envelope = SyncEnvelope(EXT_SYNC_FRAMES)
             val ext = ExoPlayer.Builder(context)
                 .setRenderersFactory(envelopeRenderers(context, envelope))
-                .setMediaSourceFactory(mediaSourceFactory(context, headers)).build().apply {
-                // Só o som. Sem decodificar imagem nem legenda.
+                .setLoadControl(extAudioLoadControl())
+                .setMediaSourceFactory(mediaSourceFactory(context, headers, audioOnly = true)).build().apply {
+                // Só o som. Sem decodificar nem guardar imagem e legenda.
                 trackSelectionParameters = trackSelectionParameters.buildUpon()
                     .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_VIDEO, true)
                     .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, true)
@@ -1825,7 +1837,8 @@ internal class PlayerSession(
             extPreparing = false
             extEnvelope = envelope
             extSync = ExtAudioSync(
-                exoPlayer, ext, scope, audioDelay,
+                exoPlayer, ext, scope, audioDelay, mainEnvelope, envelope,
+                baseSpeed = { speeds[speedIdx] },
                 onHold = { if (generation == extGeneration) extHeld = it },
                 onReady = { if (generation == extGeneration && extSelected(src)) { extReadyGeneration = generation; saveExt(); onDone(true) } },
                 onError = { msg ->
@@ -1840,81 +1853,92 @@ internal class PlayerSession(
      * som. Compara o som do vídeo com o da outra fonte e aplica o atraso achado. Com a pista da legenda vale a
      * primeira resposta segura. Sem ela, só duas respostas seguras iguais (até 30 ms), com 5 s de som entre uma e
      * outra. Desiste se a pessoa mexer na sincronia no meio. [manual] veio do botão, senão é a tentativa de quando o
-     * som entra.
+     * som entra. Com o som de outra fonte o som do vídeo fica desligado, e só volta, mudo, enquanto esta comparação
+     * pelo som ouve os dois.
      */
     fun autoSync(manual: Boolean) {
         if (autoJob?.isActive == true) return
         val ext = extEnvelope ?: return
+        val sync = extSync ?: return
         val generation = extGeneration
         autoBusy = true; autoNote = ""
         autoJob = scope.launch {
-            var mine = audioDelay
-            // A comparação das legendas (a da escolha da fonte, ou uma nova). prior é o atraso que ela achou, e moved
-            // diz que ela já mudou a sincronia nesta tentativa.
-            val st = subTry?.takeIf { it.generation == generation } ?: startSubTry(generation, fresh = false)
-            var prior: Double? = null
-            var moved = st?.applied == true
-            /** Usa o atraso que a legenda achou. Devolve true quando o ajuste acaba ali. */
-            fun useSub(g: SubGuess): Boolean {
-                prior = g.delaySec
-                // No botão quem decide o valor fino é o som. A legenda só mexe quando a diferença é grande.
-                if (kotlin.math.abs(g.delaySec - audioDelay) > 0.04) {
-                    audioDelay = g.delaySec; mine = g.delaySec; moved = true
+            // Acabou de ouvir (achou, desistiu ou foi cancelado). O som do vídeo sai de novo e os tocadores param de medir.
+            try {
+                var mine = audioDelay
+                // A comparação das legendas (a da escolha da fonte, ou uma nova). prior é o atraso que ela achou, e moved
+                // diz que ela já mudou a sincronia nesta tentativa.
+                val st = subTry?.takeIf { it.generation == generation } ?: startSubTry(generation, fresh = false)
+                var prior: Double? = null
+                var moved = st?.applied == true
+                /** Usa o atraso que a legenda achou. Devolve true quando o ajuste acaba ali. */
+                fun useSub(g: SubGuess): Boolean {
+                    prior = g.delaySec
+                    // No botão quem decide o valor fino é o som. A legenda só mexe quando a diferença é grande.
+                    if (kotlin.math.abs(g.delaySec - audioDelay) > 0.04) {
+                        audioDelay = g.delaySec; mine = g.delaySec; moved = true
+                    }
+                    // Legenda igual nos dois arquivos, na tentativa de quando o som entra. Não precisa ouvir.
+                    return g.exact && !manual
                 }
-                // Legenda igual nos dois arquivos, na tentativa de quando o som entra. Não precisa ouvir.
-                return g.exact && !manual
-            }
-            // A legenda tem até 3 s para responder antes de a escuta começar. Resposta que chega depois é conferida a cada tentativa.
-            if (st != null && !st.done) kotlinx.coroutines.withTimeoutOrNull(3_000) { st.job?.join() }
-            var prev: Double? = null
-            var heard = 0L
-            val limit = if (manual) 120_000L else 180_000L
-            var found: Double? = null
-            var note = ""
-            var hinted = 0
-            while (true) {
-                // A pessoa mexeu na sincronia ou trocou o som. Vale o que ela fez.
+                // A legenda tem até 3 s para responder antes de a escuta começar. Resposta que chega depois é conferida a cada tentativa.
+                if (st != null && !st.done) kotlinx.coroutines.withTimeoutOrNull(3_000) { st.job?.join() }
+                var prev: Double? = null
+                var heard = 0L
+                val limit = if (manual) 120_000L else 180_000L
+                var found: Double? = null
+                var note = ""
+                var hinted = 0
+                while (true) {
+                    // A pessoa mexeu na sincronia ou trocou o som. Vale o que ela fez.
+                    if (generation != extGeneration || audioDelay != mine) { autoBusy = false; return@launch }
+                    val sub = st?.guess
+                    if (prior == null && sub != null && useSub(sub)) { found = sub.delaySec; break }
+                    // A pista da legenda vale nas quatro primeiras tentativas. Se o som não confirma perto dela, a legenda de
+                    // um dos arquivos pode estar fora de sincronia, e a busca volta a ser a inteira, com a regra das duas respostas.
+                    val near = prior?.takeIf { hinted < 4 }
+                    if (prior != null) hinted++
+                    val blocked = mainEnvelope.blocked ?: ext.blocked
+                    if (blocked != null) { note = blocked; break }
+                    // Daqui em diante a resposta vem do som, e os dois tocadores passam a medir o que tocam.
+                    sync.listen(true)
+                    val g = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { delayFinder.find(mainEnvelope, ext, near) }
+                    android.util.Log.i("ExtAudio", "ajuste sozinho depois de ${heard / 1000} s, pista $near, $g")
+                    if (g != null && g.sure) {
+                        val p = prev
+                        // Com a pista a primeira resposta segura vale. Sem ela, duas iguais.
+                        if (near != null || (p != null && kotlin.math.abs(p - g.delaySec) <= 0.03)) { found = Math.round(g.delaySec * 1000) / 1000.0; break }
+                        prev = g.delaySec
+                    } else prev = null
+                    // Na tentativa de quando o som entra, com a legenda já aplicada, 45 s de escuta bastam.
+                    if (heard >= (if (prior != null && !manual) 45_000L else limit)) { note = "Não achei com segurança. Ajuste com os botões."; break }
+                    // Só conta o tempo com o vídeo tocando. Parado não chega som novo. Som que o app descobre que não ouve
+                    // (vai direto ao receptor) encerra a espera na hora.
+                    var waited = 0L
+                    while (waited < 5_000 && mainEnvelope.blocked == null && ext.blocked == null) { delay(500); if (exoPlayer.isPlaying) waited += 500 }
+                    heard += waited
+                }
                 if (generation != extGeneration || audioDelay != mine) { autoBusy = false; return@launch }
-                val sub = st?.guess
-                if (prior == null && sub != null && useSub(sub)) { found = sub.delaySec; break }
-                // A pista da legenda vale nas quatro primeiras tentativas. Se o som não confirma perto dela, a legenda de
-                // um dos arquivos pode estar fora de sincronia, e a busca volta a ser a inteira, com a regra das duas respostas.
-                val near = prior?.takeIf { hinted < 4 }
-                if (prior != null) hinted++
-                val blocked = mainEnvelope.blocked ?: ext.blocked
-                if (blocked != null) { note = blocked; break }
-                val g = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { delayFinder.find(mainEnvelope, ext, near) }
-                android.util.Log.i("ExtAudio", "ajuste sozinho depois de ${heard / 1000} s, pista $near, $g")
-                if (g != null && g.sure) {
-                    val p = prev
-                    // Com a pista a primeira resposta segura vale. Sem ela, duas iguais.
-                    if (near != null || (p != null && kotlin.math.abs(p - g.delaySec) <= 0.03)) { found = Math.round(g.delaySec * 1000) / 1000.0; break }
-                    prev = g.delaySec
-                } else prev = null
-                // Na tentativa de quando o som entra, com a legenda já aplicada, 45 s de escuta bastam.
-                if (heard >= (if (prior != null && !manual) 45_000L else limit)) { note = "Não achei com segurança. Ajuste com os botões."; break }
-                // Só conta o tempo com o vídeo tocando. Parado não chega som novo.
-                var waited = 0L
-                while (waited < 5_000) { delay(500); if (exoPlayer.isPlaying) waited += 500 }
-                heard += waited
-            }
-            if (generation != extGeneration || audioDelay != mine) { autoBusy = false; return@launch }
-            // Sem resposta do som (ou som que o app não ouve), fica o atraso da legenda.
-            val d = found ?: prior
-            if (d != null) {
-                // Na tentativa de quando o som entra, diferença pequena não vale um corte no som. Também não vale um
-                // segundo corte depois que a legenda já pôs o som no lugar.
-                val worth = manual || kotlin.math.abs(d - audioDelay) > 0.04
-                val changed = worth || moved
-                if (worth) audioDelay = d
-                note = if (changed) "Achei. " + audioDelayLabel(audioDelay) + "." else "Os dois já estavam juntos."
-            }
-            autoBusy = false
-            autoNote = note
-            if (!syncBarOpen) toastMsg = when {
-                d != null -> "Sincronia do som acertada sozinha (${audioDelayLabel(audioDelay).lowercase()})"
-                manual || mainEnvelope.blocked != null || ext.blocked != null -> note
-                else -> "Não deu para acertar a sincronia sozinho. Se a voz não bater, use Ajustar sincronia."
+                // Sem resposta do som (ou som que o app não ouve), fica o atraso da legenda.
+                val d = found ?: prior
+                if (d != null) {
+                    // Na tentativa de quando o som entra, diferença pequena não vale um corte no som. Também não vale um
+                    // segundo corte depois que a legenda já pôs o som no lugar.
+                    val worth = manual || kotlin.math.abs(d - audioDelay) > 0.04
+                    val changed = worth || moved
+                    if (worth) audioDelay = d
+                    note = if (changed) "Achei. " + audioDelayLabel(audioDelay) + "." else "Os dois já estavam juntos."
+                    android.util.Log.i("ExtAudio", "ajuste sozinho achou, atraso $audioDelay s")
+                }
+                autoBusy = false
+                autoNote = note
+                if (!syncBarOpen) toastMsg = when {
+                    d != null -> "Sincronia do som acertada sozinha (${audioDelayLabel(audioDelay).lowercase()})"
+                    manual || mainEnvelope.blocked != null || ext.blocked != null -> note
+                    else -> "Não deu para acertar a sincronia sozinho. Se a voz não bater, use Ajustar sincronia."
+                }
+            } finally {
+                sync.listen(false)
             }
         }
     }

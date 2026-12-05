@@ -35,6 +35,7 @@ import com.joabtv.app.data.usenet.NntpConnection
 import com.joabtv.app.data.usenet.UsenetConfigRepository
 import com.joabtv.app.data.usenet.UsenetIndexer
 import com.joabtv.app.data.usenet.UsenetServer
+import com.joabtv.app.data.usenet.cleanUsenetHost
 import com.joabtv.app.ui.common.*
 import com.joabtv.app.ui.theme.*
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -179,10 +180,11 @@ fun UsenetScreen(onBack: () -> Unit, vm: UsenetViewModel = hiltViewModel()) {
                         TvTextFieldGate(Modifier.fillMaxWidth()) { gate -> OutlinedTextField(user, { user = it.take(200) }, label = { Text("Usuário") }, singleLine = true, modifier = gate) }
                         TvTextFieldGate(Modifier.fillMaxWidth()) { gate -> OutlinedTextField(pass, { pass = it.take(200) }, label = { Text("Senha") }, singleLine = true,
                             visualTransformation = PasswordVisualTransformation(), modifier = gate) }
-                        val okServer = host.isNotBlank() && (port.toIntOrNull() ?: 0) in 1..65535
+                        // Só o domínio, como nos outros players. https://, caminho, usuário e porta colados saem.
+                        val okServer = cleanUsenetHost(host).isNotEmpty() && (port.toIntOrNull() ?: 0) in 1..65535
                         JoabButton("Salvar provedor", {
                             // Usuário e senha colados trazem espaço no fim, e o provedor recusa o login por causa dele.
-                            vm.addServer(UsenetServer(host = host, port = port.toInt(), tls = tls, user = user.trim(), password = pass.trim(),
+                            vm.addServer(UsenetServer(host = cleanUsenetHost(host), port = port.toInt(), tls = tls, user = user.trim(), password = pass.trim(),
                                 connections = (conns.toIntOrNull() ?: 8).coerceIn(1, 50)))
                             host = ""; user = ""; pass = ""
                         }, saveModifier(saveServerFocus), icon = Icons.Default.Add, tone = ButtonTone.PRIMARY, compact = true, busy = saving, enabled = okServer && free)

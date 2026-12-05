@@ -16,6 +16,7 @@ import com.joabtv.app.data.live.LiveCredentials
 import com.joabtv.app.data.usenet.NewznabClient
 import com.joabtv.app.data.usenet.UsenetConfig
 import com.joabtv.app.data.usenet.UsenetConfigRepository
+import com.joabtv.app.data.usenet.cleanUsenetHost
 import com.joabtv.app.data.usenet.UsenetIndexer
 import com.joabtv.app.data.usenet.UsenetServer
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -571,7 +572,7 @@ class AppBackupRepository @Inject constructor(
             val ps = pub.optJSONArray("servers") ?: JSONArray()
             for (i in 0 until ps.length()) {
                 val p = ps.optJSONObject(i) ?: continue
-                val host = p.optString("host").trim().take(253)
+                val host = cleanUsenetHost(p.optString("host")).take(253)
                 if (host.isEmpty()) continue
                 val port = p.optInt("port", 563).takeIf { it in 1..65535 } ?: 563
                 val k = sec?.optJSONArray("servers")?.optJSONObject(i)?.takeIf { it.optString("host") == host }

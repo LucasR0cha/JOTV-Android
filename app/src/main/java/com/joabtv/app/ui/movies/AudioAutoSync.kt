@@ -11,7 +11,7 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-// Ajuste sozinho do som de outra fonte. Cada tocador guarda um histórico curto da energia do som
+// Ajuste sozinho do som de outra fonte. Enquanto o ajuste ouve, cada tocador guarda um histórico curto da energia do som
 // em três faixas, um quadro a cada 10 ms do tempo da mídia. O estimador acha em que ponto do vídeo
 // o som da outra fonte casa melhor. A fala muda (dublagem contra original), então as faixas evitam
 // a da voz (até 150 Hz, de 2 a 5 kHz e acima de 5 kHz) e o centro do 5.1 fica de fora. O que entra
@@ -53,6 +53,9 @@ class SyncEnvelope(private val capacity: Int) {
 
     /** Por que não dá para ouvir este tocador (som que vai direto ao receptor), ou null. */
     @Volatile var blocked: String? = null
+
+    /** O ajuste sozinho está ouvindo. Fora disso o tocador não mede nada e o som passa direto, sem custo. */
+    @Volatile var listening = false
 
     @Synchronized fun put(frame: Int, a: Float, b: Float, c: Float) {
         idx[head] = frame

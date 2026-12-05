@@ -12,6 +12,17 @@ import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/**
+ * Endereço do provedor só com o domínio, como nos outros players. Quem cola com esquema (https://, nntps://), caminho,
+ * usuário ou porta fica só com o nome do servidor. A porta vale a do campo próprio. Mesma regra nos quatro motores.
+ */
+internal fun cleanUsenetHost(raw: String): String {
+    var s = raw.trim().replace(Regex("^[A-Za-z][A-Za-z0-9+.\\-]*://"), "")
+    s = s.split('/', '?', '#')[0]
+    s = s.substring(s.lastIndexOf('@') + 1)
+    return Regex("^([^:]+):\\d{1,5}$").find(s)?.groupValues?.get(1) ?: s
+}
+
 /** Provedor Usenet. Menor [priority] é tentado primeiro, os outros ficam de reserva. */
 data class UsenetServer(
     val host: String,
@@ -68,7 +79,7 @@ data class UsenetConfig(
                 (0 until s.length()).mapNotNull { n ->
                     val x = s.optJSONObject(n) ?: return@mapNotNull null
                     UsenetServer(
-                        x.optString("h"), x.optInt("p", 563), x.optBoolean("tls", true), x.optString("u"), x.optString("pw"),
+                        cleanUsenetHost(x.optString("h")), x.optInt("p", 563), x.optBoolean("tls", true), x.optString("u"), x.optString("pw"),
                         x.optInt("c", 8).coerceIn(1, 100), x.optInt("pr"), x.optBoolean("on", true),
                     ).takeIf { it.host.isNotBlank() }
                 },

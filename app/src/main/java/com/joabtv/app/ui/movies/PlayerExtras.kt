@@ -3,16 +3,26 @@ package com.joabtv.app.ui.movies
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
-import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.DiscardingTrackOutput
+import androidx.media3.extractor.Extractor
+import androidx.media3.extractor.ExtractorOutput
+import androidx.media3.extractor.ExtractorsFactory
+import androidx.media3.extractor.ForwardingExtractor
+import androidx.media3.extractor.ForwardingExtractorOutput
+import androidx.media3.extractor.TrackOutput
 import com.joabtv.app.data.local.ExtAudioPick
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -137,15 +147,19 @@ internal fun extAudioBlock(url: String, usenet: Boolean = false, debrid: String?
 }
 
 /**
- * Correção de deriva do som. [errMs] positivo é som adiantado em relação à imagem.
- * Devolve null quando a diferença passa de 0,3 s (aí pula direto), senão a velocidade do som
- * com até 4% de correção, em degraus de 0,5%.
+ * Velocidade da imagem para ela acompanhar o som de outra fonte. [errMs] positivo é som adiantado em relação à
+ * imagem, e [speed] é a velocidade em que o som toca. Devolve null quando a diferença passa de 1,5 s (aí o som pula
+ * para o lugar), senão [speed] com até 4% de correção (8% acima de 0,3 s), em degraus de 0,5%. O som toca intocado e
+ * quem corre atrás é a imagem, porque esticar o som custa processador, muda o timbre e não existe em som que vai
+ * codificado ao receptor. Pular o som recomeça a saída dele, e o começo da saída varia de um aparelho para outro, então
+ * o pulo fica para diferença grande.
  */
-internal fun driftSpeed(errMs: Long, speed: Float): Float? {
-    if (abs(errMs) > 300) return null
+internal fun imageSpeed(errMs: Long, speed: Float): Float? {
+    if (abs(errMs) > 1_500) return null
     if (abs(errMs) < 25) return speed
-    val c = (errMs / 2500f).coerceIn(-0.04f, 0.04f)
-    return Math.round(speed * (1 - c) * 200) / 200f
+    val cap = if (abs(errMs) > 300) 0.08f else 0.04f
+    val c = (errMs / 2500f).coerceIn(-cap, cap)
+    return Math.round(speed * (1 + c) * 200) / 200f
 }
 
 // ── Legenda externa ───────────────────────────────────────────────────────────
@@ -208,18 +222,23 @@ internal fun cueAt(cues: List<SubCue>, posMs: Long, delayMs: Long): String {
 // ── Som de outra fonte ────────────────────────────────────────────────────────
 
 /**
- * Faz [ext] (um ExoPlayer só de áudio) acompanhar [main] pelo relógio do vídeo.
+ * Faz [ext] (um ExoPlayer só de áudio) tocar o som no lugar do som de [main].
  *
- * O som sai de [ext] no tempo da imagem menos o atraso. A cada 200 ms compara os dois. Acima
- * de 0,3 s de diferença pula, abaixo muda a velocidade do som em poucos por cento até alinhar.
- * Se o som precisar carregar, a imagem espera ([onHold]). O principal fica mudo depois que
- * o som da outra fonte entra.
+ * O som do vídeo é desligado antes de o outro abrir. Aparelho com um decodificador só (ou com saída direta para o
+ * receptor) não abre os dois, e decodificar um som que ninguém ouve é peso à toa. Ele só volta, mudo, enquanto o
+ * ajuste sozinho compara os dois ([listen]). O som de fora toca intocado na velocidade escolhida ([baseSpeed]) e quem
+ * acerta a diferença é a imagem. A cada 200 ms os dois são comparados, e a decisão sai da mediana do último segundo.
+ * Até 1,5 s de diferença a imagem anda poucos por cento mais rápido ou mais devagar, acima disso ela espera o som pular
+ * para o lugar. Se o som precisar carregar, a imagem espera ([onHold]).
  */
 class ExtAudioSync(
     private val main: ExoPlayer,
     private val ext: ExoPlayer,
     scope: CoroutineScope,
     delaySec: Double,
+    private val mainEnv: SyncEnvelope,
+    private val extEnv: SyncEnvelope,
+    private val baseSpeed: () -> Float,
     private val onHold: (Boolean) -> Unit,
     private val onReady: () -> Unit,
     private val onError: (String) -> Unit,
@@ -227,55 +246,107 @@ class ExtAudioSync(
     private var delayMs = (delaySec * 1000).roundToLong()
     private var ready = false
     private var held = false
+    private var heldAt = 0L
     private var resumeMain = false
     private var dead = false
-    private var lastSeekAt = 0L
-    // O som leva uns 300 ms para voltar a sair depois de um pulo com a imagem andando. O pulo
-    // mira esse tanto à frente, e o valor se ajusta pelo erro medido depois de cada pulo.
+    private var listening = false
+    /** O som do vídeo não abriu junto com o de fora. Neste aparelho o ajuste sozinho não ouve os dois. */
+    private var deaf = false
+    /** Quando o som voltou a tocar. Nos primeiros 2 s o relógio dele ainda está assentando e nada é medido. */
+    private var startedAt = 0L
+    /** O som acabou de pular. A primeira medida depois disso acerta [lead]. */
+    private var jumped = false
+    /** Últimas diferenças entre o som e a imagem (1 s). A decisão sai da mediana, e uma medida torta não corta o som. */
+    private val errs = LongArray(5)
+    private var errCount = 0
+    // O som leva um tempo para voltar a sair depois de um pulo (uns 100 ms, mais em fone sem fio). O pulo mira esse
+    // tanto à frente, e o valor se ajusta pelo erro medido depois de cada pulo.
     private var lead = 0L
 
+    private fun now() = android.os.SystemClock.elapsedRealtime()
     private fun target() = main.currentPosition - delayMs
 
+    /**
+     * Liga ou desliga a faixa de som do vídeo. Só em arquivo direto. Em HLS ou DASH o som vem em pedaços à parte, e
+     * religar a faixa pararia a imagem enquanto os pedaços de som baixam. Nesses o som do vídeo só fica mudo, como antes.
+     */
+    private fun mainAudio(on: Boolean) {
+        val item = main.currentMediaItem?.localConfiguration
+        if (!on && item != null && Util.inferContentTypeForUriAndMimeType(item.uri, item.mimeType) != C.CONTENT_TYPE_OTHER) return
+        main.trackSelectionParameters = main.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, !on).build()
+    }
+
+    /** O som pula para o lugar da imagem, que espera parada até ele ficar pronto. */
     private fun seekExt() {
-        ext.seekTo((target() + if (main.isPlaying) lead else 0L).coerceAtLeast(0L))
-        lastSeekAt = System.currentTimeMillis()
+        hold(true)
+        ext.seekTo((target() + lead).coerceAtLeast(0L))
+        jumped = true
+        errCount = 0
     }
 
     private fun hold(on: Boolean) {
         if (held == on) return
         if (on && !main.playWhenReady) return
-        if (on) resumeMain = main.playWhenReady
+        if (on) { resumeMain = main.playWhenReady; heldAt = now() }
+        android.util.Log.i("ExtAudio", if (on) "imagem espera o som (estado do som ${ext.playbackState})" else "imagem solta")
         held = on
         if (on) main.playWhenReady = false
         else if (resumeMain) { resumeMain = false; main.playWhenReady = true }
         onHold(on)
     }
 
+    /** O som toca só com a imagem andando. Devolve true quando ele deve estar tocando. */
+    private fun follow(): Boolean {
+        val play = main.isPlaying && !held && target() >= 0
+        if (ext.playWhenReady != play) {
+            ext.playWhenReady = play
+            if (play) { startedAt = now(); errCount = 0 }
+            android.util.Log.i("ExtAudio", if (play) "som de fora toca" else "som de fora para")
+        }
+        return play
+    }
+
     private val mainL = object : Player.Listener {
         override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
             if (ready && (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT)) seekExt()
+        }
+
+        // O som começa e para junto com a imagem, sem esperar a próxima volta do laço.
+        override fun onIsPlayingChanged(isPlaying: Boolean) { if (ready && !dead) follow() }
+
+        // Play ou pausa da imagem que não veio daqui (controle, sistema, foco de áudio), com o motivo do ExoPlayer.
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            android.util.Log.i("ExtAudio", "imagem ${if (playWhenReady) "play" else "pausa"} (motivo $reason, segurada $held)")
         }
     }
 
     private val extL = object : Player.Listener {
         override fun onPlaybackStateChanged(state: Int) {
-            if (state == Player.STATE_READY && !ready) {
+            if (ready) android.util.Log.i("ExtAudio", "som de fora no estado $state")
+            if (!ready) {
+                // O som acabou antes do ponto em que a imagem está.
+                if (state == Player.STATE_ENDED) fail(EXT_AUDIO_FAILED)
+                if (state != Player.STATE_READY) return
                 if (!ext.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO)) {
                     fail("Essa fonte não tem som que o aparelho toque. Tente outra.")
                     return
                 }
                 ready = true
+                heldAt = now() // a espera da abertura não conta no prazo de imagem parada
                 android.util.Log.i("ExtAudio", "som pronto em ${ext.currentPosition} ms")
-                main.volume = 0f
-                seekExt()
-                hold(false)
+                // O lugar mudou enquanto o som abria (atraso que a legenda achou, ou pulo com o vídeo parado).
+                if (abs(ext.currentPosition - target().coerceAtLeast(0L)) > 40) seekExt() else hold(false)
                 onReady()
-            } else if (state == Player.STATE_READY) hold(false)
-            else if (state == Player.STATE_BUFFERING && ready && main.playWhenReady) hold(true)
+            } else when (state) {
+                // Som que acabou antes do vídeo não segura a imagem.
+                Player.STATE_READY, Player.STATE_ENDED -> hold(false)
+                Player.STATE_BUFFERING -> if (main.playWhenReady) hold(true)
+                else -> Unit
+            }
         }
 
         override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-            fail("Não deu para usar o som dessa fonte. Voltou o som original.")
+            fail(EXT_AUDIO_FAILED)
         }
     }
 
@@ -284,15 +355,24 @@ class ExtAudioSync(
     init {
         main.addListener(mainL)
         ext.addListener(extL)
+        hold(true) // a imagem espera o som entrar
+        main.volume = 0f
+        mainAudio(false)
+        // O som de fora já é decodificado para tocar, e medir custa pouco. Com o histórico dele pronto, o ajuste pedido
+        // depois de um tempo só precisa ouvir o som do vídeo.
+        extEnv.listening = true
         ext.seekTo(target().coerceAtLeast(0L))
         ext.playWhenReady = false
-        ext.prepare()
-        hold(true) // a imagem espera o som entrar
         loop = scope.launch {
-            val t0 = System.currentTimeMillis()
+            // O som do vídeo solta o decodificador e a saída antes de o outro abrir os dele.
+            var waited = 0
+            while (C.TRACK_TYPE_AUDIO in main.trackSelectionParameters.disabledTrackTypes &&
+                main.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO) && waited < 1_000) { delay(50); waited += 50 }
+            ext.prepare()
+            val t0 = now()
             while (isActive && !dead) {
-                if (!ready && System.currentTimeMillis() - t0 > 60_000) {
-                    fail("Não deu para usar o som dessa fonte. Voltou o som original.")
+                if (!ready && now() - t0 > 60_000) {
+                    fail(EXT_AUDIO_FAILED)
                     break
                 }
                 tick()
@@ -303,27 +383,39 @@ class ExtAudioSync(
 
     private fun tick() {
         if (!ready) return
-        val t = target()
-        val speed = main.playbackParameters.speed
-        // Imagem tocando e o som travou carregando depois de um pulo feito com o vídeo parado.
-        if (main.isPlaying && !held && ext.playbackState == Player.STATE_BUFFERING) { hold(true); return }
-        val play = main.isPlaying && !held && t >= 0
-        if (ext.playWhenReady != play) ext.playWhenReady = play
-        if (!play) {
-            if (t < 0 && ext.currentPosition > 0) ext.seekTo(0)
+        if (held) {
+            follow()
+            // O som já está pronto (ou acabou) e o aviso disso se perdeu.
+            if (ext.playbackState != Player.STATE_BUFFERING) hold(false)
+            // O som não voltou. A imagem não fica parada para sempre.
+            else if (now() - heldAt > 30_000) fail(EXT_AUDIO_FAILED)
             return
         }
-        if (!ext.isPlaying || System.currentTimeMillis() - lastSeekAt < 1_000) return
-        val fix = driftSpeed(ext.currentPosition - t, speed)
+        // Imagem tocando e o som travou carregando depois de um pulo feito com o vídeo parado.
+        if (main.isPlaying && ext.playbackState == Player.STATE_BUFFERING) { hold(true); return }
+        if (!follow()) {
+            if (target() < 0 && ext.currentPosition > 0) ext.seekTo(0)
+            return
+        }
+        if (!ext.isPlaying || now() - startedAt < 2_000) return
+        // Som que vai codificado direto ao receptor não muda de velocidade, e a imagem fica na dele.
+        val speed = if (extEnv.blocked != null) 1f else baseSpeed()
+        if (ext.playbackParameters.speed != speed) ext.setPlaybackSpeed(speed)
+        errs[errCount % errs.size] = ext.currentPosition - target()
+        if (++errCount < errs.size) return
+        val err = errs.sorted()[errs.size / 2]
+        if (jumped) {
+            // Primeira medida depois de um pulo. O que faltou é o tempo que o som leva para voltar a sair.
+            jumped = false
+            if (abs(err) < 600) lead = (lead - err / 2).coerceIn(0L, 1_000L)
+        }
+        val fix = imageSpeed(err, speed)
         if (fix == null) {
-            val err = ext.currentPosition - t
-            // Meio passo por vez, um pulo que caiu em dado já baixado não desfaz o aprendizado.
-            if (abs(err) < 1_500) lead = (lead - err / 2).coerceIn(0L, 1_500L)
-            android.util.Log.i("ExtAudio", "deriva $err ms, pulando com $lead ms de antecipação")
+            android.util.Log.i("ExtAudio", "deriva $err ms (medidas de ${errs.min()} a ${errs.max()}), o som pula com $lead ms de antecipação")
             seekExt()
             return
         }
-        if (ext.playbackParameters.speed != fix) ext.playbackParameters = PlaybackParameters(fix)
+        if (main.playbackParameters.speed != fix) main.setPlaybackSpeed(fix)
     }
 
     /** Novo atraso. Chamado só depois que a pessoa para de mexer, para não cortar o som a cada toque. */
@@ -331,7 +423,36 @@ class ExtAudioSync(
         val ms = (sec * 1000).roundToLong()
         if (ms == delayMs) return
         delayMs = ms
-        if (ready) seekExt()
+        // Ainda abrindo (o atraso veio da legenda). O tocador de fora já vai para o ponto certo e carrega uma vez só.
+        if (ready) seekExt() else ext.seekTo(target().coerceAtLeast(0L))
+    }
+
+    /**
+     * O ajuste sozinho vai comparar os dois sons ([on]) ou terminou. O som do vídeo volta, mudo, só enquanto ele ouve.
+     * Não volta quando vai codificado direto ao receptor (o app não ouve esse som, e ele tomaria a saída do outro),
+     * nem depois de ter falhado junto com o de fora neste aparelho.
+     */
+    fun listen(on: Boolean) {
+        if (dead || listening == on) return
+        if (on && (deaf || mainEnv.blocked != null)) return
+        listening = on
+        mainEnv.listening = on
+        mainAudio(on)
+    }
+
+    /**
+     * Erro do tocador do vídeo. Devolve true quando foi o som dele, que tinha voltado para o ajuste sozinho ouvir e
+     * não abriu (aparelho que não toca os dois de uma vez). O som do vídeo sai de novo e a imagem segue do mesmo ponto.
+     */
+    fun mainAudioFailed(error: androidx.media3.common.PlaybackException): Boolean {
+        val renderer = (error as? ExoPlaybackException)?.takeIf { it.type == ExoPlaybackException.TYPE_RENDERER }
+        if (dead || !listening || !MimeTypes.isAudio(renderer?.rendererFormat?.sampleMimeType)) return false
+        android.util.Log.i("ExtAudio", "o som do vídeo não abriu junto com o de fora (${error.errorCodeName})")
+        deaf = true
+        mainEnv.blocked = SYNC_ONE_AUDIO
+        listen(false)
+        main.prepare()
+        return true
     }
 
     private fun fail(msg: String) {
@@ -341,7 +462,7 @@ class ExtAudioSync(
         onError(msg)
     }
 
-    /** Desliga o som da outra fonte e devolve o som original. */
+    /** Desliga o som da outra fonte e devolve o som original, na velocidade escolhida. */
     fun release() {
         if (dead) return
         dead = true
@@ -349,18 +470,27 @@ class ExtAudioSync(
         main.removeListener(mainL)
         ext.removeListener(extL)
         runCatching { ext.release() }
+        mainEnv.listening = false
+        main.setPlaybackSpeed(baseSpeed())
+        mainAudio(true)
         main.volume = 1f
         if (held) { held = false; if (resumeMain) main.playWhenReady = true; resumeMain = false; onHold(false) }
     }
 }
 
+private const val EXT_AUDIO_FAILED = "Não deu para usar o som dessa fonte. Voltou o som original."
+
 /** Aviso de quando o som sai codificado para o receptor e não passa PCM pelo app. */
 internal const val SYNC_PASSTHROUGH = "O som vai codificado direto para o receptor, então não dá para comparar. Ajuste com os botões."
 
+/** Aviso de quando o aparelho não abre o som do vídeo junto com o de fora, e por isso o ajuste não tem o que comparar. */
+internal const val SYNC_ONE_AUDIO = "Este aparelho não toca os dois áudios ao mesmo tempo, então não dá para comparar. Ajuste com os botões."
+
 /**
- * Ouvido do ajuste sozinho. Passa o PCM decodificado pelo [EnvelopeMeter] antes de tocar, com o
- * tempo de mídia de cada pedaço. Som que sai codificado para o receptor (AC3 direto pela HDMI) não
- * tem PCM, e aí o histórico fica bloqueado e vale o ajuste à mão.
+ * Ouvido do ajuste sozinho. Enquanto o ajuste ouve ([SyncEnvelope.listening]), passa o PCM decodificado pelo
+ * [EnvelopeMeter] antes de tocar, com o tempo de mídia de cada pedaço. Fora disso o som passa direto, sem conta
+ * nenhuma por amostra. Som que sai codificado para o receptor (AC3 direto pela HDMI) não tem PCM, e aí o histórico
+ * fica bloqueado e vale o ajuste à mão.
  */
 @OptIn(UnstableApi::class)
 private class EnvelopeSink(sink: AudioSink, private val env: SyncEnvelope) : ForwardingAudioSink(sink) {
@@ -420,14 +550,14 @@ private class EnvelopeSink(sink: AudioSink, private val env: SyncEnvelope) : For
                 val skip = minOf(pendingTrim, frames)
                 pendingTrim -= skip
                 if (skip < frames) {
-                    meter.feed(buffer.duplicate().apply { position(position() + skip * frameBytes) }.slice(), trimStartUs)
+                    if (env.listening) meter.feed(buffer.duplicate().apply { position(position() + skip * frameBytes) }.slice(), trimStartUs)
                     trimStartUs = -1L
                 }
             } else if (trimStartUs >= 0) {
                 // O corte acabou junto com um pedaço. Este é o primeiro que toca, no tempo do começo.
-                meter.feed(buffer, trimStartUs)
+                if (env.listening) meter.feed(buffer, trimStartUs)
                 trimStartUs = -1L
-            } else meter.feed(buffer, us)
+            } else if (env.listening) meter.feed(buffer, us)
         }
         return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
     }
@@ -449,6 +579,35 @@ internal fun envelopeRenderers(context: android.content.Context, env: SyncEnvelo
         override fun buildAudioSink(context: android.content.Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink? =
             super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams)?.let { EnvelopeSink(it, env) }
     }.setEnableDecoderFallback(true)
+
+/**
+ * Extratores do tocador do som de outra fonte. Guardam só o som. A imagem e a legenda do arquivo continuam sendo
+ * lidas, porque vêm intercaladas com o som, mas são jogadas fora na hora. Guardadas, elas enchiam a memória do tocador
+ * (13 MB dão poucos segundos de um filme), sobrava quase nada de som à frente e a imagem parava a cada soluço da rede.
+ */
+@OptIn(UnstableApi::class)
+internal fun audioOnlyExtractors(): ExtractorsFactory {
+    val all = DefaultExtractorsFactory()
+    fun only(list: Array<Extractor>): Array<Extractor> = Array(list.size) { AudioOnlyExtractor(list[it]) }
+    return object : ExtractorsFactory {
+        override fun createExtractors(): Array<Extractor> = only(all.createExtractors())
+        override fun createExtractors(uri: android.net.Uri, responseHeaders: Map<String, List<String>>): Array<Extractor> =
+            only(all.createExtractors(uri, responseHeaders))
+    }
+}
+
+@OptIn(UnstableApi::class)
+private class AudioOnlyExtractor(inner: Extractor) : ForwardingExtractor(inner) {
+    override fun init(output: ExtractorOutput) = super.init(object : ForwardingExtractorOutput(output) {
+        override fun track(id: Int, type: Int): TrackOutput =
+            if (type == C.TRACK_TYPE_AUDIO) super.track(id, type) else DiscardingTrackOutput()
+    })
+}
+
+/** Reserva do tocador do som de outra fonte. Meio minuto de som à frente (poucos MB, já que só o som é guardado). */
+@OptIn(UnstableApi::class)
+internal fun extAudioLoadControl(): DefaultLoadControl =
+    DefaultLoadControl.Builder().setBufferDurationsMs(30_000, 30_000, 1_000, 2_000).build()
 
 /**
  * Legendas embutidas de um arquivo com o horário de cada fala (SubtitleSync), lidas em pedaços pelo mesmo caminho de
