@@ -57,6 +57,10 @@ class PlayerProgressViewModel @Inject constructor(
     var imageEnhance: String
         get() = prefs.imageEnhance
         set(v) { prefs.imageEnhance = v }
+    /** Ajustes de som deste perfil (AudioFxSettings.encode). */
+    var audioFx: String
+        get() = prefs.audioFx
+        set(v) { prefs.audioFx = v }
     var autoSwitchSources: Boolean
         get() = prefs.autoSwitchSources
         set(v) { prefs.autoSwitchSources = v }
@@ -66,6 +70,8 @@ class PlayerProgressViewModel @Inject constructor(
     val autoUpgradeQuality: Boolean get() = prefs.autoUpgradeQuality
     val maxQuality: Int get() = prefs.maxQuality
     val audioPref: String get() = prefs.audioPref
+    val autoPick: String get() = prefs.autoPick
+    val audioLang: String get() = prefs.audioLang
     var subtitleOn: Boolean
         get() = prefs.subtitleOn
         set(v) { prefs.subtitleOn = v }
@@ -81,6 +87,18 @@ class PlayerProgressViewModel @Inject constructor(
         if (sig == null) all.remove(key)
         else all[key] = com.joabtv.app.data.local.ExtAudioPick(sig, delaySec, System.currentTimeMillis())
         prefs.extAudioPicks = keepNewest(all)
+    }
+
+    val subAutoSync: Boolean get() = prefs.subAutoSync
+
+    /** Ajuste à mão salvo do par de fonte e legenda (subPairKey), ou null. */
+    fun subPick(key: String): com.joabtv.app.data.local.SubSyncPick? = prefs.subSyncPicks[key]
+
+    /** Grava (ou apaga, com [pick] null) o ajuste à mão do par. Guarda no máximo 200 pares, sai o mais antigo. */
+    fun saveSubPick(key: String, pick: com.joabtv.app.data.local.SubSyncPick?) {
+        val all = prefs.subSyncPicks.toMutableMap()
+        if (pick == null) { if (all.remove(key) == null) return } else all[key] = pick
+        prefs.subSyncPicks = keepNewest(all, 200) { it.at }
     }
 
     fun save(

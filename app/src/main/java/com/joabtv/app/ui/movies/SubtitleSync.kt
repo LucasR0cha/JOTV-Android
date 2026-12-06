@@ -11,12 +11,22 @@ import kotlin.math.min
 // diferença entre os dois horários é o atraso do som. index lê só o índice (dois ou três pedidos de rede) e find
 // compara os horários. O texto da legenda não é lido e nada aparece na tela. Nada aqui depende do Android, por isso
 // o teste roda na JVM. As contas usam Double do começo ao fim, como o JavaScript, para o resultado sair igual.
+//
+// fit usa o mesmo find para a legenda de fora (OpenSubtitles, addons e plugins). A régua é a legenda embutida do
+// vídeo, que está no tempo dele, e a conta acha o atraso e a velocidade da legenda de fora.
 
 /** Faixa de legenda de um MKV com o horário de cada fala, em segundos, crescente e sem repetição. */
 class SubTrack(val number: Int, val codec: String, val lang: String, val name: String, val forced: Boolean, val times: DoubleArray)
 
 /** Atraso achado pelas legendas. [delaySec] segue a regra da sincronia, positivo é som atrasado. */
 data class SubGuess(val delaySec: Double, val z: Double, val gap: Double, val sure: Boolean, val exact: Boolean, val matched: Int)
+
+/**
+ * Resultado da conta da legenda de fora. [state] vale apply, same, noref ou none, e [why] diz o motivo do none (few,
+ * short, budget, family, unsure ou big). [delaySec] é o horário no vídeo menos o horário na legenda de fora, e
+ * [scale] o índice em [SubtitleSync.SCALES]. Em noref e none os números saem zerados.
+ */
+data class SubFit(val state: String, val why: String, val delaySec: Double, val scale: Int, val z: Double, val gap: Double, val exact: Boolean)
 
 object SubtitleSync {
     /** Começo do arquivo, onde ficam SeekHead, Info e Tracks. */
@@ -391,7 +401,10 @@ object SubtitleSync {
      * Atraso do som pelas legendas. [main] e [ext] são as faixas do vídeo e da outra fonte ([index]), [around] é o
      * ponto do vídeo que está tocando, em segundos. Null quando não há o que comparar.
      */
-    fun find(main: List<SubTrack>, ext: List<SubTrack>, around: Double?): SubGuess? {
+    fun find(main: List<SubTrack>, ext: List<SubTrack>, around: Double?): SubGuess? = findIn(main, ext, around, Budget())
+
+    /** O find com o gasto anotado em [budget], que a conta da legenda de fora soma depois de cada chamada. */
+    private fun findIn(main: List<SubTrack>, ext: List<SubTrack>, around: Double?, budget: Budget): SubGuess? {
         val pairs = ArrayList<TrackPair>()
         for (m in main) for (e in ext) {
             if (m.times.size < MIN_EVENTS || e.times.size < MIN_EVENTS) continue
@@ -400,7 +413,6 @@ object SubtitleSync {
         }
         pairs.sortWith(compareByDescending<TrackPair> { it.same }.thenByDescending { it.n }.thenBy { it.order })
         var best: SubGuess? = null
-        val budget = Budget()
         for (i in 0 until min(pairs.size, MAX_PAIRS)) {
             if (budget.spent > MAX_TOTAL) break
             val g = pairGuess(pairs[i].a, pairs[i].b, around, budget)
@@ -409,5 +421,118 @@ object SubtitleSync {
             if (best?.exact == true) break
         }
         return best
+    }
+
+    // ── Legenda de fora (fit) ──────────────────────────────────────────────────
+    /** Menos falas na legenda de fora não dá conta. */
+    private const val MIN_EXT = 100
+    /** Teto de falas da legenda de fora. */
+    private const val MAX_EXT = 30_000
+    /** Menos falas na faixa do vídeo não serve de régua. */
+    private const val MIN_REF = 100
+    /** A régua precisa ter 40% das falas da legenda de fora. */
+    private const val REF_SHARE = 0.4
+    private const val MAX_REFS = 3
+    /** Diferença até isso não mexe. */
+    private const val SAME = 0.2
+    /** Atraso acima disso pede régua mais dura. */
+    private const val BIG = 30.0
+    private const val BIG_Z = 15.0
+    private const val BIG_GAP = 6.0
+    /** Diferenças somadas de todas as chamadas do find de uma conta. */
+    private const val FIT_TOTAL = 6_000_000L
+
+    /** Velocidade em fração exata. A família junta as que vêm da mesma troca de quadros por segundo. */
+    class Scale(val num: Int, val den: Int, val family: Int)
+
+    val SCALES = listOf(
+        Scale(1, 1, 0), Scale(24000, 23976, 0), Scale(23976, 24000, 0),
+        Scale(25, 24, 1), Scale(25000, 23976, 1),
+        Scale(24, 25, 2), Scale(23976, 25000, 2),
+    )
+
+    // Faixa que não serve de régua. O index troca cada byte fora do ASCII por interrogação, e o ç e o ú têm dois.
+    private val BAD_NAME = Regex("forc|for.{1,2}ad|sign|placa|letreiro|song|m.{1,2}sica|music|karaok|coment|comment", RegexOption.IGNORE_CASE)
+
+    fun ratio(k: Int): Double = SCALES.getOrElse(k) { SCALES[0] }.let { it.num.toDouble() / it.den }
+
+    /** Começos em ms na velocidade [k], em segundos. A ordem da conta é a do JavaScript, para sair igual. */
+    internal fun scaled(ms: LongArray, k: Int): DoubleArray {
+        val s = SCALES.getOrElse(k) { SCALES[0] }
+        return DoubleArray(ms.size) { Math.round(ms[it].toDouble() * s.num / s.den) / 1000.0 }
+    }
+
+    private fun verdict(state: String, why: String) = SubFit(state, why, 0.0, 0, 0.0, 0.0, false)
+
+    /**
+     * Atraso e velocidade da legenda de fora, com a legenda do próprio vídeo como régua. [tracks] são as faixas do
+     * vídeo ([index]), [extMs] os começos das falas da legenda de fora em ms, [around] o ponto que está tocando em
+     * segundos, [curDelay] e [curScale] o atraso e a escala em uso. Conta pesada, quem chama roda em Dispatchers.Default.
+     */
+    fun fit(tracks: List<SubTrack>, extMs: LongArray, lang: String, around: Double?, curDelay: Double, curScale: Int): SubFit {
+        // ASS vem fora de ordem e com começo repetido.
+        val ext = extMs.filter { it >= 0 }.sorted().distinct().take(MAX_EXT).toLongArray()
+        if (ext.size < MIN_EXT) return verdict("none", "few")
+        val cand = tracks.filter { it.times.size >= MIN_REF && !it.forced && !BAD_NAME.containsMatchIn(it.name) }
+        if (cand.isEmpty()) return verdict("noref", "")
+        val key = langKey(lang)
+        // Ordenação estável, então no empate fica a ordem do índice.
+        val refs = cand.filter { it.times.size >= REF_SHARE * ext.size }
+            .sortedWith(compareByDescending<SubTrack> { if (key.isNotEmpty() && langKey(it.lang) == key) 1 else 0 }.thenByDescending { it.times.size })
+            .take(MAX_REFS)
+        // Legenda própria curta demais para comparar. A tela não pode dizer que o vídeo não tem.
+        if (refs.isEmpty()) return verdict("none", "short")
+        val cur = if (curScale in SCALES.indices) curScale else 0
+
+        var total = 0L
+        var best: SubGuess? = null
+        var bestK = 0
+        val fams = HashSet<Int>()
+        /** Uma chamada do find, com o gasto somado logo depois. */
+        fun call(k: Int, at: Double?): SubGuess? {
+            val budget = Budget()
+            val g = findIn(refs, listOf(SubTrack(0, "", lang, "", false, scaled(ext, k))), at, budget)
+            total += budget.spent
+            return g
+        }
+        // Passo A no filme inteiro ou passo C no ponto que toca. Família marcada por resultado seguro, vale o maior z.
+        // False quando o orçamento estoura.
+        fun pass(at: Double?, whole: Boolean): Boolean {
+            for (k in SCALES.indices) {
+                val g = call(k, at)
+                if (total > FIT_TOTAL) return false
+                if (g != null && g.sure) {
+                    fams.add(SCALES[k].family)
+                    val b = best
+                    if (b == null || g.z > b.z) { best = g; bestK = k }
+                }
+                if (whole && k == 0 && g?.exact == true) break
+            }
+            return true
+        }
+        /** Trava de atraso grande e tolerância nas duas pontas, que pega também a diferença de velocidade. */
+        fun finish(g: SubGuess, k: Int): SubFit {
+            if (abs(g.delaySec) > BIG && !(g.z >= BIG_Z && g.gap >= BIG_GAP)) return verdict("none", "big")
+            val r = ratio(k)
+            val rc = ratio(cur)
+            val t0 = ext[0] / 1000.0
+            val t1 = ext[ext.size - 1] / 1000.0
+            val dev = max(abs(r * t0 + g.delaySec - (rc * t0 + curDelay)), abs(r * t1 + g.delaySec - (rc * t1 + curDelay)))
+            return SubFit(if (dev <= SAME) "same" else "apply", "", g.delaySec, k, g.z, g.gap, g.exact)
+        }
+
+        if (!pass(null, true)) return verdict("none", "budget")
+        if (fams.size > 1) return verdict("none", "family")
+        if (best != null) {
+            // Passo B, a melhor escala do filme inteiro conferida no ponto que toca.
+            val g = call(bestK, around)
+            if (total > FIT_TOTAL) return verdict("none", "budget")
+            return if (g != null && g.sure) finish(g, bestK) else verdict("none", "unsure")
+        }
+        // Passo C, quando o filme inteiro não deu nada.
+        if (!pass(around, false)) return verdict("none", "budget")
+        if (fams.size > 1) return verdict("none", "family")
+        val b = best ?: return verdict("none", "unsure")
+        return finish(b, bestK)
     }
 }

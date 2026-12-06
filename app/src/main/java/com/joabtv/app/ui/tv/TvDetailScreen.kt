@@ -50,6 +50,7 @@ import com.joabtv.app.ui.movies.MovieDetailViewModel
 import com.joabtv.app.ui.movies.MoviePlayerSource
 import com.joabtv.app.ui.movies.SourceList
 import com.joabtv.app.ui.movies.rememberDetailPrimary
+import com.joabtv.app.ui.movies.showDetailSources
 import com.joabtv.app.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -114,6 +115,18 @@ private fun TvDetailScreenBody(
     }
     val sourcesFocus = remember { FocusRequester() }
 
+    // Fontes só no player (Configurações, Reprodução). Mesma regra do celular (showDetailSources).
+    val sourcesInPlayer = remember { viewModel.sourcesInPlayer }
+    val showSources = showDetailSources(sourcesInPlayer, primary.ready, primary.playerSources.isNotEmpty(), primary.enabled)
+    // Sem a lista o Assistir é o único caminho, então aceita o OK enquanto as fontes chegam e abre o vídeo quando der.
+    var playPending by remember(item.tmdbId) { mutableStateOf(false) }
+    LaunchedEffect(playPending, primary.ready) {
+        if (!playPending || !primary.ready) return@LaunchedEffect
+        playPending = false
+        if (primary.enabled) primary.play()
+    }
+    val waiting = sourcesInPlayer && !primary.ready
+
     var trailer by remember { mutableStateOf<YoutubeTrailer.TrailerStream?>(null) }
     var trailerFrame by remember { mutableStateOf(false) }
     var trailerBusy by remember { mutableStateOf(false) }
@@ -168,13 +181,19 @@ private fun TvDetailScreenBody(
                                     horizontalArrangement = Arrangement.spacedBy(0.8.r),
                                 ) {
                                     TvButton(
-                                        if (primary.ready) primary.label else "Carregando",
-                                        primary.play,
+                                        when {
+                                            playPending -> "Abrindo o vídeo…"
+                                            primary.ready -> primary.label
+                                            else -> "Carregando"
+                                        },
+                                        if (waiting) ({ playPending = true }) else primary.play,
                                         Modifier.focusRequester(playFocus).onFocusChanged { if (it.isFocused) playGotFocus = true },
                                         icon = if (primary.ready && !primary.enabled) Icons.Default.Block else Icons.Default.PlayArrow,
                                         primary = primary.enabled || !primary.ready,
                                         enabled = primary.enabled || !primary.ready,
-                                        busy = !primary.ready,
+                                        // O TvButton ignora OK quando ocupado. Esperando fontes sem lista, o primeiro OK
+                                        // precisa passar para marcar o pedido, e só então gira e trava.
+                                        busy = playPending || (!primary.ready && !waiting),
                                     )
                                     TvButton(
                                         if (state.isSaved) "Na Lista" else "Minha Lista", { viewModel.toggleSave() },
@@ -194,7 +213,7 @@ private fun TvDetailScreenBody(
                                         },
                                         icon = Icons.Default.Theaters, busy = trailerBusy,
                                     )
-                                    if (!isSeries && state.stremioStreams.isNotEmpty()) TvButton("Fontes", {
+                                    if (!isSeries && showSources && state.stremioStreams.isNotEmpty()) TvButton("Escolher fonte", {
                                         scope.launch {
                                             list.animateScrollToItem(1)
                                             runCatching { sourcesFocus.requestFocus() }
@@ -218,8 +237,13 @@ private fun TvDetailScreenBody(
                     }
 
                     if (isSeries) item(key = "eps") {
-                        TvEpisodes(state, item, onPlayEpisode, onPlayDirect, viewModel::selectEpisode, onOptions = { episodeOptions = it }, onRetry = { viewModel.loadSeason(item.tmdbId, state.selectedSeason) })
-                    } else item(key = "sources") {
+                        // Fontes só no player. O episódio abre o player sem link e o player busca e escolhe a fonte. Vai
+                        // pelo onPlayDirect porque o onPlayEpisode marcaria o episódio como visto já no OK (igual ao celular).
+                        val openEpisode: (Int, Int) -> Unit = if (sourcesInPlayer) { s, e ->
+                            onPlayDirect("", 0, "T$s:E$e", emptyList(), s, e, state.seasons[s]?.size ?: 0, false)
+                        } else viewModel::selectEpisode
+                        TvEpisodes(state, item, onPlayEpisode, onPlayDirect, openEpisode, sourcesInPlayer, onOptions = { episodeOptions = it }, onRetry = { viewModel.loadSeason(item.tmdbId, state.selectedSeason) })
+                    } else if (showSources) item(key = "sources") {
                         Column(Modifier.fillMaxWidth()) {
                             Row(
                                 Modifier.fillMaxWidth().padding(start = tvPad, end = tvPad, top = 1.6.r, bottom = 0.8.r),
@@ -349,6 +373,7 @@ private fun TvEpisodes(
     onPlayEpisode: (Int, Int, Int, Int) -> Unit,
     onPlayDirect: (String, Long, String, List<MoviePlayerSource>, Int, Int, Int, Boolean) -> Unit,
     onSelect: (Int, Int) -> Unit,
+    sourcesInPlayer: Boolean,
     onOptions: (com.joabtv.app.domain.model.EpisodeItem) -> Unit,
     onRetry: () -> Unit,
 ) {
@@ -394,7 +419,7 @@ private fun TvEpisodes(
             }
         }
         Text(
-            "OK para ver as fontes. Segure OK para opções", color = TextTertiary, fontSize = 0.95.rs,
+            if (sourcesInPlayer) "OK para assistir. Segure OK para opções" else "OK para ver as fontes. Segure OK para opções", color = TextTertiary, fontSize = 0.95.rs,
             modifier = Modifier.padding(horizontal = tvPad).offset(y = (-0.4).r),
         )
     }

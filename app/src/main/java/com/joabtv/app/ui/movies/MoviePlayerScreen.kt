@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.BrightnessHigh
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.ClosedCaption
@@ -325,6 +326,9 @@ private fun PlayerSourceEffects(s: PlayerSession) = with(s) {
         externalCues = episodeVm.subtitleCues(u, selectedSubtitleHeaders)
         if (externalCues.isEmpty() && selectedSubUrl == u) toastMsg = "Não deu para carregar essa legenda"
     }
+    // Sincronia da legenda de fora. Zera a cada legenda ou vídeo novo, e depois entra o ajuste salvo ou a conta sozinha.
+    // O par entra na chave porque a lista de fontes pode chegar depois das falas (Continuar assistindo).
+    LaunchedEffect(externalCues, streamUrl, currentSubPair()) { subFitAuto() }
     // Legenda externa é desenhada pelo próprio player (ver externalCues), então trocar de
     // legenda não recarrega o vídeo.
     val activeStreamHeaders = (currentSources.getOrNull(currentSourceIdx)?.takeIf { it.url == streamUrl } ?: currentSources.firstOrNull { it.url == streamUrl })?.stream?.headers.orEmpty()
@@ -1111,7 +1115,7 @@ private fun PlayerScreenContent(s: PlayerSession) = with(s) {
 
                 // Legenda externa desenhada aqui, com o atraso escolhido.
                 if (selectedSubUrl != null && externalCues.isNotEmpty() && !sourcePanelOpen && !sourceFailed && !subsHidden) {
-                    ExternalSubtitle(externalCues, exoPlayer, (subDelay * 1000).toLong(), subSize, subBg, isTv, controlsVisible || syncBarOpen,
+                    ExternalSubtitle(externalCues, exoPlayer, Math.round(subDelay * 1000), SubtitleSync.ratio(subScale), subSize, subBg, isTv, controlsVisible || syncBarOpen,
                         bottomInset = if (controlsVisible) controlsHeight + 12.dp else if (syncBarOpen) 250.dp else 32.dp)
                 }
 
@@ -1343,6 +1347,9 @@ private fun PlayerScreenContent(s: PlayerSession) = with(s) {
     }
 }
 
+/** Linha do item Ajustar sozinho no noref. O item fica apagado com ela. */
+private const val SUBFIT_NOREF = "Este vídeo não traz legenda própria para comparar. Ajuste com os botões."
+
 /**
  * Estado e regra de negócio de uma sessão do player. Antes tudo isso morava dentro do
  * composable e cada lambda capturava dezenas de estados, o que estourava o tamanho do método.
@@ -1528,8 +1535,17 @@ internal class PlayerSession(
     // Falas da legenda externa escolhida. O player desenha a fala por cima do vídeo, o que deixa
     // atrasar ou adiantar sem recarregar nada.
     var externalCues by run { mutableStateOf<List<SubCue>>(emptyList()) }
-    // Atraso da legenda em segundos, só para o vídeo atual. Tamanho e fundo ficam salvos.
+    // Atraso da legenda em segundos do vídeo, só para o par atual de fonte e legenda. Tamanho e fundo ficam salvos.
     var subDelay by run { mutableDoubleStateOf(0.0) }
+    // Velocidade da legenda de fora, índice em SubtitleSync.SCALES (0 é a do vídeo). Só entra no desenho.
+    var subScale by run { mutableIntStateOf(0) }
+    // Sobe a cada toque no atraso, legenda nova ou vídeo novo. Conta que volta com outro número é jogada fora.
+    private var subGen = 0L
+    private var subFitJob: kotlinx.coroutines.Job? = null
+    /** A conta da legenda de fora está lendo o vídeo. O item gira e não aceita outro toque. */
+    var subFitBusy by run { mutableStateOf(false) }
+    /** Linha do item Ajustar sozinho para o par atual. Vazia quer dizer pronto, nada rodou. */
+    var subFitNote by run { mutableStateOf("") }
     var subSize by run { mutableFloatStateOf(progressVm.subSize) }
     var subBg by run { mutableStateOf(progressVm.subBg) }
     var controlsHeight by run { mutableStateOf(150.dp) }
@@ -1592,6 +1608,11 @@ internal class PlayerSession(
     var locked by run { mutableStateOf(false) }
     var lockHintVisible by run { mutableStateOf(false) }
 
+    // Ajustes de som (AudioFx.kt). O processador lê AudioFxState a cada pedaço, então a troca vale na hora. Vem antes do
+    // exoPlayer para o processador já nascer com a escolha do perfil.
+    var audioFx by run { mutableStateOf(AudioFxSettings.parse(progressVm.audioFx).also { AudioFxState.settings = it }) }
+    fun applyAudioFx(next: AudioFxSettings) { audioFx = next; AudioFxState.settings = next; progressVm.audioFx = next.encode() }
+
     // Melhorar imagem. O perfil guarda a escolha, e enquanto estiver tudo desligado nada entra no player.
     var imageEnhance by run { mutableStateOf(ImageEnhance.decode(progressVm.imageEnhance)) }
     var imagePanelOpen by run { mutableStateOf(false) }
@@ -1629,10 +1650,10 @@ internal class PlayerSession(
                     playWhenReady = true
                     // Legenda: começa desligada e pickAutoSub liga a do idioma do perfil quando
                     // ele deixou a legenda ligada (subWanted).
-                    // Áudio: prefere português quando o arquivo trouxer mais de uma faixa.
+                    // Áudio: o idioma do perfil (Idioma do áudio) quando o arquivo trouxer mais de uma faixa. "orig" deixa a do arquivo.
                     trackSelectionParameters = trackSelectionParameters.buildUpon()
                         .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, !subtitleOn)
-                        .setPreferredAudioLanguage("pt")
+                        .setPreferredAudioLanguage(progressVm.audioLang.takeIf { it != "orig" }?.let { com.joabtv.app.data.local.SubLangs.of(it)?.family })
                         .build()
                 }
         } catch (_: Exception) {
@@ -1942,6 +1963,128 @@ internal class PlayerSession(
             }
         }
     }
+
+    // ── Sincronia da legenda de fora ──
+    // A régua é a legenda embutida do vídeo, que está no tempo dele (SubtitleSync.fit). A conta só lê o índice do vídeo
+    // que já toca, pelo mesmo leitor do som de outra fonte, e só os horários entram nela.
+
+    /** Joga fora a conta em andamento e a linha dela. Vale para toque no atraso, legenda nova e vídeo novo. */
+    private fun subBump() {
+        subGen++
+        subFitJob?.cancel(); subFitJob = null
+        subFitBusy = false; subFitNote = ""
+    }
+
+    /** Legenda ou vídeo novo. Nada do par anterior passa para o novo. */
+    fun subReset() { subBump(); subDelay = 0.0; subScale = 0 }
+
+    /** Chave do par de fonte e legenda que toca. Null sem legenda de fora ou sem a fonte na lista. */
+    fun currentSubPair(): String? {
+        val url = selectedSubUrl ?: return null
+        val src = currentSources.getOrNull(currentSourceIdx)?.takeIf { it.url == streamUrl }
+            ?: currentSources.firstOrNull { it.url == streamUrl } ?: return null
+        return subPairKey(type, tmdbId, curSeason, curEpisode, sourceSig(src, title), url)
+    }
+
+    /** O tipo do vídeo deixa comparar. P2P, NNTP do app, HLS e DASH ficam de fora. */
+    fun subFitApt(): Boolean {
+        val (_, uri) = mainData ?: return false
+        if (playVia == "p2p") return false
+        // Link .m3u8 ou .mpd chega aqui com mainData, porque o tipo vem do nome. O índice dele não é de MKV.
+        val mime = exoPlayer.currentMediaItem?.localConfiguration?.mimeType
+        return androidx.media3.common.util.Util.inferContentTypeForUriAndMimeType(uri, mime) == androidx.media3.common.C.CONTENT_TYPE_OTHER
+    }
+
+    /** Vídeo apto para a conta. Legenda de fora com as falas carregadas e vídeo que dá para ler por pedaço. */
+    fun subFitReady(): Boolean = selectedSubUrl != null && externalCues.isNotEmpty() && subFitApt()
+
+    /**
+     * Camadas 1 e 2, a cada legenda de fora ou vídeo novo. Zera o par, aplica o ajuste à mão salvo assim que as falas
+     * carregam e, sem ele, faz a conta sozinha 3 s depois do último destes dois eventos, falas carregadas e vídeo pronto.
+     */
+    suspend fun subFitAuto() {
+        subReset()
+        if (selectedSubUrl == null || externalCues.isEmpty()) return
+        val saved = currentSubPair()?.let { progressVm.subPick(it) }
+        if (saved != null) {
+            subDelay = saved.delaySec
+            subScale = saved.scale.takeIf { it in SubtitleSync.SCALES.indices } ?: 0
+            subFitNote = "Usando o seu ajuste salvo"
+            if (kotlin.math.abs(subDelay) >= 0.005 || subScale != 0) toastMsg = "Legenda com o seu ajuste salvo (${subSyncNote(subDelay, subScale)})"
+            return
+        }
+        if (!progressVm.subAutoSync) return
+        val gen = subGen
+        // Espera o vídeo atual ficar pronto, para não disputar a rede com o começo dele.
+        snapshotFlow { readyUrl }.first { it != null && it == streamUrl }
+        delay(3_000)
+        // Toque no atraso ou o botão no meio da espera mandam.
+        if (gen == subGen && subFitNote.isEmpty()) subFitRun(manual = false)
+    }
+
+    /**
+     * Conta da legenda de fora, sozinha ou pelo botão Ajustar sozinho ([manual]). Lê as faixas do vídeo com prazo de
+     * 20 s, compara em Dispatchers.Default e aplica só o apply. Resultado de outro subGen é jogado fora.
+     */
+    fun subFitRun(manual: Boolean) {
+        if (subFitBusy || !subFitReady()) return
+        val key = currentSubPair()
+        // A conta sozinha não roda para par com ajuste à mão salvo.
+        if (!manual && key != null && progressVm.subPick(key) != null) return
+        val gen = subGen
+        val cues = externalCues
+        val lang = externalSubs.firstOrNull { it.url == selectedSubUrl }?.lang.orEmpty()
+        val curDelay = subDelay
+        val curScale = subScale
+        subFitBusy = true; subFitNote = ""
+        subFitJob = scope.launch {
+            val tracks = runCatching { kotlinx.coroutines.withTimeout(20_000) { mainSubsAsync()?.await() } }.getOrNull()
+            ensureActive()
+            if (gen != subGen) return@launch
+            if (tracks == null) {
+                android.util.Log.i("SubFit", "leitura do vídeo falhou ou passou de 20 s")
+                subFitBusy = false; subFitNote = "Não deu para ler o vídeo agora. Tente de novo."
+                return@launch
+            }
+            val ext = LongArray(cues.size) { cues[it].start }
+            val around = exoPlayer.currentPosition / 1000.0
+            // Erro na conta vira o mesmo aviso de leitura, sem derrubar o player. Cancelamento passa direto.
+            val r = runCatching {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { SubtitleSync.fit(tracks, ext, lang, around, curDelay, curScale) }
+            }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()
+            if (r == null) {
+                android.util.Log.i("SubFit", "${if (manual) "botão" else "sozinha"} erro na conta")
+                if (gen == subGen) { subFitBusy = false; subFitNote = "Não deu para ler o vídeo agora. Tente de novo." }
+                return@launch
+            }
+            android.util.Log.i("SubFit", "${if (manual) "botão" else "sozinha"} ${r.state} ${r.why} z ${r.z} escala ${r.scale} atraso ${r.delaySec}")
+            if (gen != subGen) return@launch
+            subFitBusy = false
+            subFitNote = when (r.state) {
+                "apply" -> {
+                    subDelay = r.delaySec; subScale = r.scale
+                    // No botão o valor achado toma o lugar do par salvo, e a conta sozinha volta a cuidar dele.
+                    if (manual && key != null) progressVm.saveSubPick(key, null)
+                    if (!manual || !(sourcePanelOpen && panelKind == "subs")) toastMsg = "Legenda ajustada sozinha (${subSyncNote(r.delaySec, r.scale)})"
+                    "Ajustada sozinha. " + subDelayLabel(r.delaySec, r.scale)
+                }
+                "same" -> "A legenda já estava no tempo"
+                "noref" -> SUBFIT_NOREF
+                else -> "Não achei com segurança. Ajuste com os botões."
+            }
+        }
+    }
+
+    /** Botões de atraso. Somam em segundos do vídeo, arredondam a centésimos e gravam o par. Mexer à mão sempre manda. */
+    fun subStep(step: Double) { subBump(); subDelay = addDelay(subDelay, step); saveSubPick() }
+
+    /** Voltar ao tempo original. Grava atraso 0 e escala 0, e a conta sozinha deixa de rodar para o par. */
+    fun subOriginal() { subBump(); subDelay = 0.0; subScale = 0; saveSubPick() }
+
+    private fun saveSubPick() {
+        val key = currentSubPair() ?: return
+        progressVm.saveSubPick(key, com.joabtv.app.data.local.SubSyncPick(subDelay, subScale, System.currentTimeMillis()))
+    }
     // ── Gestos de volume (direita) e brilho (esquerda) — só celular (toque) ──
     val audioManager = run { context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager }
     val activity = run { context as? android.app.Activity }
@@ -2129,7 +2272,7 @@ internal class PlayerSession(
         failedAddons.clear(); wrongUrls.clear(); upgradeDone = false
         // Episódio novo desliga o som de outra fonte e a sincronia da legenda. O som salvo
         // volta sozinho quando a mesma fonte aparecer no episódio novo.
-        dropExt(); extRestored = false; subDelay = 0.0
+        dropExt(); extRestored = false; subReset()
         didSeek = true; pendingSeekMs = 0   // novo episódio começa do início
         activeUrl = chosen.url
         streamUrl = chosen.url
@@ -2241,6 +2384,7 @@ internal class PlayerSession(
                 com.joabtv.app.data.debrid.DebridLinks.cachedTag(s.stream?.name.orEmpty())
             ) 2 else 0,
             kind = s.stream?.kind.orEmpty(),
+            addonRank = s.stream?.addonRank ?: 0, addonSettled = s.stream?.addonSettled ?: true,
         )
     }
 
@@ -2263,6 +2407,7 @@ internal class PlayerSession(
         facts(sources, season, episode),
         progressVm.maxQuality, progressVm.audioPref, preferUrl,
         preferredAddon, preferredQuality, if (fallback) failedAddons else emptySet(), early, episodeVm.usenetActive(),
+        byAddon = progressVm.autoPick == "addon",
     ) { i ->
         (!fallback || (sources[i].url !in triedUrls && sources[i].url != streamUrl)) &&
             episodeVm.allowsAutomatic(sources[i], season, episode)
@@ -2407,9 +2552,24 @@ internal class PlayerSession(
         add(TvPlayerAction("Fundo", false, false, sub = if (subBg) "Com fundo" else "Sem fundo", keepOpen = true) {
             subBg = !subBg; progressVm.subBg = subBg
         })
+        // Ajustar sozinho. A linha diz o estado do par atual, e o item fica apagado quando a conta não tem como rodar.
+        val fitOff = !subFitReady() || subFitNote == SUBFIT_NOREF
+        val fitSub = when {
+            selectedSubUrl == null -> "A legenda do vídeo já vem no tempo dele"
+            subFitBusy -> "Lendo os horários da legenda do vídeo"
+            !subFitApt() -> "Este tipo de vídeo não deixa comparar. Ajuste com os botões."
+            subFitNote.isNotEmpty() -> subFitNote
+            else -> "Compara com a legenda do próprio vídeo"
+        }
+        add(TvPlayerAction(if (subFitBusy) "Comparando…" else "Ajustar sozinho", false, false, sub = fitSub, keepOpen = true,
+            disabled = fitOff, busy = subFitBusy) { if (!fitOff) subFitRun(manual = true) })
         val onlyExt = if (selectedSubUrl == null) "  ·  vale para legenda externa" else ""
-        add(TvPlayerAction("Atrasar 0,5 s", false, false, sub = subDelayLabel(subDelay) + onlyExt, keepOpen = true) { subDelay = addDelay(subDelay, 0.5) })
-        add(TvPlayerAction("Adiantar 0,5 s", false, false, sub = "Use quando a legenda aparece depois da fala", keepOpen = true) { subDelay = addDelay(subDelay, -0.5) })
+        add(TvPlayerAction("Atrasar 0,5 s", false, false, sub = subDelayLabel(subDelay, subScale) + onlyExt, keepOpen = true) { subStep(0.5) })
+        add(TvPlayerAction("Adiantar 0,5 s", false, false, sub = "Use quando a legenda aparece depois da fala", keepOpen = true) { subStep(-0.5) })
+        add(TvPlayerAction("Atrasar 0,1 s", false, false, sub = "Ajuste fino", keepOpen = true) { subStep(0.1) })
+        add(TvPlayerAction("Adiantar 0,1 s", false, false, sub = "Ajuste fino", keepOpen = true) { subStep(-0.1) })
+        if (kotlin.math.abs(subDelay) >= 0.005 || subScale != 0)
+            add(TvPlayerAction("Voltar ao tempo original", false, false, sub = "Tira o ajuste desta legenda", keepOpen = true) { subOriginal() })
         add(TvPlayerAction("Recarregar legendas", false, false, keepOpen = true) {
             scope.launch {
                 baseExternalSubs = runCatching { episodeVm.subtitlesFor(tmdbId, type, curSeason, curEpisode) }.getOrDefault(emptyList())
@@ -2516,6 +2676,24 @@ internal class PlayerSession(
             disabled = true, keepOpen = true) {})
     }
 
+    /** Ajustes de som. A lista lê o estado na hora do OK, como a de Melhorar imagem. */
+    val soundActions: List<TvPlayerAction> get() = buildList {
+        val fx = audioFx
+        fun onOff(on: Boolean) = if (on) "Ligado" else "Desligado"
+        // Som que vai direto ao receptor (passthrough) não passa pelo processador. O painel avisa.
+        if (fx.active && isPlaying && System.currentTimeMillis() - AudioFxState.lastPcmAt > 3000)
+            add(TvPlayerAction("O som vai direto ao receptor", false, false, sub = "Este vídeo manda o som ao receptor sem passar pelo app (passthrough), então o ajuste não chega nele.", disabled = true, keepOpen = true) {})
+        add(TvPlayerAction("Amplificação ${fx.boost}%", false, fx.boost > 100, sub = "Ganho acima do volume normal. OK sobe de 25 em 25 até 200% e volta a 100%", keepOpen = true) {
+            val b = AudioFxSettings.BOOSTS
+            applyAudioFx(audioFx.copy(boost = b[(b.indexOf(audioFx.boost) + 1) % b.size]))
+        })
+        add(TvPlayerAction("Normalização automática", false, fx.normalize, sub = onOff(fx.normalize) + ". Equilibra o volume entre fontes e cenas", keepOpen = true) { applyAudioFx(audioFx.copy(normalize = !audioFx.normalize)) })
+        add(TvPlayerAction("Realce de diálogos", false, fx.dialog, sub = onOff(fx.dialog) + ". Deixa as vozes mais claras", keepOpen = true) { applyAudioFx(audioFx.copy(dialog = !audioFx.dialog)) })
+        add(TvPlayerAction("Modo noturno", false, fx.night, sub = onOff(fx.night) + ". Diminui a diferença entre falas e explosões", keepOpen = true) { applyAudioFx(audioFx.copy(night = !audioFx.night)) })
+        add(TvPlayerAction("Limitador de áudio", false, fx.limiter, sub = onOff(fx.limiter) + ". Segura os picos para o som não distorcer", keepOpen = true) { applyAudioFx(audioFx.copy(limiter = !audioFx.limiter)) })
+        add(TvPlayerAction("Restaurar padrão", false, false, sub = "A escolha vale para todos os vídeos deste perfil", keepOpen = true) { applyAudioFx(AudioFxSettings()) })
+    }
+
     fun selectPanelSeason(target: Int) {
         if (target < 1 || (numSeasons > 0 && target > numSeasons)) return
         if (target == panelSeason && panelEpisodesLoading) return
@@ -2560,6 +2738,7 @@ internal class PlayerSession(
         "speed" -> speedActions
         "screen" -> screenActions
         "image" -> imageActions
+        "sound" -> soundActions
         "episodes" -> episodeActions
         else -> sourceActions
     }
@@ -2569,6 +2748,7 @@ internal class PlayerSession(
         "speed" -> "Velocidade"
         "screen" -> "Tela"
         "image" -> "Melhorar imagem"
+        "sound" -> "Ajustes de som"
         "episodes" -> "Episódios"
         else -> "Fontes"
     }
@@ -2602,6 +2782,8 @@ internal class PlayerSession(
         add(PlayerChipItem(WebPlayerIcons.Screen, "Tela ${screenModes[screenModeIdx].first.lowercase()}", active = screenModeIdx > 0) { openDpadPanel("screen") })
         add(PlayerChipItem(Icons.Default.AutoAwesome, "Melhorar imagem", active = imageEnhance.isOn,
             value = if (imageEnhance.isOn) imageEnhance.preset.label else "") { openImagePanel() })
+        add(PlayerChipItem(Icons.Default.GraphicEq, "Ajustes de som", active = audioFx.active,
+            value = if (audioFx.active) audioFx.label else "") { openDpadPanel("sound") })
         val speed = speeds[speedIdx]
         add(PlayerChipItem(WebPlayerIcons.Speed, "Velocidade ${playbackSpeedText(speed)}", active = speed != 1f,
             value = if (speed != 1f) playbackSpeedText(speed) else "") { openDpadPanel("speed") })

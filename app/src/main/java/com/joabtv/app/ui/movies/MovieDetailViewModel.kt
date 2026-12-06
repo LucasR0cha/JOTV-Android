@@ -55,7 +55,7 @@ class MovieDetailViewModel @Inject constructor(
 
     /** Índice da fonte do Assistir dentro da lista exibida no detalhe. */
     fun bestSourceIndex(state: UiState, preferUrl: String, early: Boolean): Int =
-        com.joabtv.app.data.remote.bestIndex(state.movieFacts(), prefs.maxQuality, prefs.audioPref, preferUrl, early = early, nntpActive = usenet.active()) { i ->
+        com.joabtv.app.data.remote.bestIndex(state.movieFacts(), prefs.maxQuality, prefs.audioPref, preferUrl, early = early, nntpActive = usenet.active(), byAddon = prefs.autoPick == "addon") { i ->
             val source = state.stremioStreams[i]
             debrid.allowsAutomatic(
                 source.url, source.nzbUrl.takeIf { it.isNotBlank() } ?: com.joabtv.app.data.remote.nzbLink(source.url),
@@ -159,6 +159,7 @@ class MovieDetailViewModel @Inject constructor(
                 // Torrent que o debrid tem pronto, ou link de debrid do addon marcado como pronto ([RD+], ⚡). Esse não é testado.
                 debrid = if (debridCached[it.url] == true || com.joabtv.app.data.debrid.DebridLinks.cachedTag(it.name)) 2 else 0,
                 kind = it.kind,
+                addonRank = it.addonRank, addonSettled = it.addonSettled,
             )
         }
         fun movieFacts() = factsOf(stremioStreams, runtimeMin)

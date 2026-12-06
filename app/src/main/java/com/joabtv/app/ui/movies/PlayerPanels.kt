@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.joabtv.app.ui.common.QualityBox
 import com.joabtv.app.ui.common.SidePanel
+import com.joabtv.app.ui.common.SpinningIcon
 import com.joabtv.app.ui.common.qualityTier
 import com.joabtv.app.ui.theme.*
 import com.joabtv.app.ui.tv.TvScaled
@@ -74,6 +75,8 @@ internal data class TvPlayerAction(
     /** Rótulo da fileira de pílulas ("Mostrar", "Addon"). Sem ele a fileira ocupa a largura toda. */
     val chipLabel: String = "",
     val fixed: Boolean = false,
+    /** Trabalhando. A linha mostra o ícone girando e fica apagada, e quem monta a ação trava o segundo toque. */
+    val busy: Boolean = false,
     val onRun: () -> Unit,
 )
 
@@ -171,7 +174,7 @@ private fun SourcePanelRow(action: TvPlayerAction, focused: Boolean, movieTitle:
         .clickable { onClick() }
         .padding(horizontal = 14.dp, vertical = 10.dp)
 
-    Column(Modifier.alpha(if (action.disabled) 0.45f else 1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.alpha(if (action.disabled || action.busy) 0.45f else 1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (action.header.isNotBlank()) com.joabtv.app.ui.common.Eyebrow(action.header, Modifier.padding(top = 10.dp, start = 4.dp))
         if (action.chips.isNotEmpty()) {
             if (action.summary.isNotBlank()) Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -214,8 +217,10 @@ private fun SourcePanelRow(action: TvPlayerAction, focused: Boolean, movieTitle:
             (config.screenWidthDp < 600 ||
                 androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f)
         val trailing: @Composable () -> Unit = {
-            Icon(when { action.active -> Icons.Default.Check; action.keepOpen -> Icons.Default.Tune; else -> Icons.Default.SkipNext },
-                null, tint = if (focused) TextOnLight else if (action.active) Accent else TextTertiary, modifier = Modifier.size(20.dp))
+            val tint = if (focused) TextOnLight else if (action.active) Accent else TextTertiary
+            if (action.busy) SpinningIcon(tint = tint, size = 20.dp)
+            else Icon(when { action.active -> Icons.Default.Check; action.keepOpen -> Icons.Default.Tune; else -> Icons.Default.SkipNext },
+                null, tint = tint, modifier = Modifier.size(20.dp))
         }
         if (compactEpisode) Column(rowMod, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             AsyncImage(action.image, null, Modifier.fillMaxWidth().aspectRatio(16f / 9f)

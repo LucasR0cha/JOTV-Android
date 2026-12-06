@@ -169,11 +169,16 @@ class AppBackupRepository @Inject constructor(
         root.put("prefs", JSONObject().apply {
             put("audio", prefs.audioPref)
             put("maxQuality", prefs.maxQuality)
+            put("autoPick", prefs.autoPick)
+            put("audioLang", prefs.audioLang)
+            // Objeto, como na web, para o backup ir e voltar entre o celular, as TVs e o computador.
+            put("audioFx", JSONObject(com.joabtv.app.ui.movies.AudioFxSettings.parse(prefs.audioFx).encode()))
             put("subSize", prefs.subSize.toDouble())
             put("subBg", prefs.subBg)
             put("subOn", prefs.subtitleOn)
             put("subLang", prefs.subLang)
             put("forcedSubs", prefs.forcedSubs)
+            put("subAutoSync", prefs.subAutoSync)
             put("heroTrailer", prefs.heroTrailer)
             put("autoSwitch", prefs.autoSwitchSources)
             put("sourcesInPlayer", prefs.sourcesInPlayer)
@@ -392,10 +397,15 @@ class AppBackupRepository @Inject constructor(
                 root.optJSONObject("prefs")?.let { p ->
                     if (p.has("audio")) prefs.audioPref = p.optString("audio", prefs.audioPref)
                     if (p.has("maxQuality")) prefs.maxQuality = p.optInt("maxQuality", prefs.maxQuality)
+                    if (p.has("autoPick")) prefs.autoPick = p.optString("autoPick")
+                    // Lido e regravado pelo próprio formato, então valor estranho vira o padrão.
+                    if (p.has("audioFx")) prefs.audioFx = com.joabtv.app.ui.movies.AudioFxSettings.parse(p.optJSONObject("audioFx")?.toString() ?: p.optString("audioFx")).encode()
+                    if (p.has("audioLang")) p.optString("audioLang").takeIf { it == "orig" || SubLangs.of(it) != null }?.let { prefs.audioLang = it }
                     if (p.has("subSize")) prefs.subSize = p.optDouble("subSize", prefs.subSize.toDouble()).toFloat()
                     if (p.has("subBg")) prefs.subBg = p.optBoolean("subBg", prefs.subBg)
                     if (p.has("subOn")) prefs.subtitleOn = p.optBoolean("subOn", prefs.subtitleOn)
                     if (p.has("forcedSubs")) prefs.forcedSubs = p.optBoolean("forcedSubs", prefs.forcedSubs)
+                    if (p.has("subAutoSync")) prefs.subAutoSync = p.optBoolean("subAutoSync", prefs.subAutoSync)
                     if (p.has("subLang")) {
                         val lang = p.optString("subLang")
                         if (SubLangs.of(lang) != null) prefs.subLang = lang

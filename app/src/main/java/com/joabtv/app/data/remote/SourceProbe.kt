@@ -203,6 +203,10 @@ data class SourceFacts(
     val debrid: Int = 0,
     /** Tipo que o addon deu à fonte (StremioStream.kind). "usenet" marca a Usenet que passa pelo debrid. */
     val kind: String = "",
+    /** Posição do addon em Gerenciar addons (StremioStream.addonRank). */
+    val addonRank: Int = 0,
+    /** Os addons de cima já responderam (StremioStream.addonSettled). */
+    val addonSettled: Boolean = true,
 ) {
     val dead get() = probe?.ok == false
     /** Resolução real quando o teste achou, senão a do nome. */
@@ -235,6 +239,11 @@ fun bestIndex(
     early: Boolean = false,
     /** Motor NNTP ligado (provedor e indexador). A escolha antecipada espera o indexador em vez de pegar a Usenet do debrid. */
     nntpActive: Boolean = false,
+    /**
+     * Assistir pela ordem dos addons (PlatformPrefs.autoPick "addon"). A ordem vem antes da qualidade, com o preferido na
+     * frente entre as que tocam já, e a escolha antecipada espera os addons de cima responderem.
+     */
+    byAddon: Boolean = false,
     allow: (Int) -> Boolean = { true },
 ): Int {
     fun qualityScore(s: SourceFacts) = when {
@@ -251,6 +260,8 @@ fun bestIndex(
     val hasNntp = list.any { it.nntp }
     // A troca põe o addon da fonte que caiu em failedAddons, e o addon da NNTP é o indexador. Indexador NNTP ali é falha NNTP.
     val afterNntp = list.any { it.nntp && it.addon in failedAddons }
+    // NNTP toca direto do provedor, pronta como torrent que o debrid já tem.
+    fun speed(s: SourceFacts) = if (s.nntp || s.debrid >= 2 || (s.probe != null && s.probe.ms <= 2500)) 0 else if (s.p2p || s.isUsenet) 2 else 1
     val byKey = compareBy<SourceFacts>(
         // Falhou NNTP, outra NNTP (outro indexador ou release) vem antes de qualquer outra.
         { if (afterNntp && !it.nntp) 1 else 0 },
@@ -258,8 +269,10 @@ fun bestIndex(
         ::audioScore,
         { if (it.url == preferUrl) 0 else 1 },
         { if (it.addon in failedAddons) 1 else 0 },
-        // NNTP toca direto do provedor, pronta como torrent que o debrid já tem.
-        { if (it.nntp || it.debrid >= 2 || (it.probe != null && it.probe.ms <= 2500)) 0 else if (it.p2p || it.isUsenet) 2 else 1 },
+        // Pela ordem dos addons, o preferido vence entre as que tocam já. Torrent ainda não pronto fica atrás de todas.
+        { if (byAddon && speed(it) == 2) 1 else 0 },
+        { if (byAddon) it.addonRank else 0 },
+        ::speed,
         // Atalho de propósito (ponytail). Release igual não tem chave confiável (NZB e arquivo do addon têm nome e tamanho
         // diferentes), então com NNTP na lista a Usenet do debrid fica atrás de tudo que é tão rápido quanto ela.
         { if (hasNntp && it.debridUsenet) 1 else 0 },
@@ -274,7 +287,8 @@ fun bestIndex(
         !s.dead && !s.wrongTitle && allow(i) &&
             // Depois de falha NNTP o NZB não vai ao debrid. Com o motor ativo, a escolha antecipada espera o indexador responder.
             !(s.debridUsenet && (afterNntp || (early && nntpActive))) &&
-            (!early || (qualityScore(s) == 0 && audioScore(s) == 0 && (s.nntp || !s.p2p && !s.isUsenet || s.debrid >= 2)))
+            (!early || (qualityScore(s) == 0 && audioScore(s) == 0 && (s.nntp || !s.p2p && !s.isUsenet || s.debrid >= 2) &&
+                (!byAddon || s.addonSettled)))
     }.minWithOrNull { i, j -> byKey.compare(list[i], list[j]) } ?: -1
 }
 

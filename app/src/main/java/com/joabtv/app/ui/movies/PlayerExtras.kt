@@ -69,11 +69,32 @@ internal fun syncValue(d: Double): String {
     return sign + "${c / 100}," + "%02d".format(c % 100) + " s"
 }
 
-/** Texto do atraso da legenda. Positivo é legenda atrasada (aparece depois). */
-internal fun subDelayLabel(d: Double) = when {
-    abs(d) < 0.05 -> "Sincronia original"
-    d > 0 -> "Legenda atrasada ${fmtSec(d)} s"
-    else -> "Legenda adiantada ${fmtSec(d)} s"
+/** Texto do atraso da legenda. Positivo é legenda atrasada (aparece depois). [scale] diferente de 0 é velocidade corrigida. */
+internal fun subDelayLabel(d: Double, scale: Int = 0): String {
+    val speed = if (scale != 0) " · velocidade corrigida" else ""
+    return when {
+        abs(d) < 0.005 -> if (scale != 0) "Velocidade corrigida" else "Sincronia original"
+        d > 0 -> "Legenda atrasada ${fmtSec(d)} s$speed"
+        else -> "Legenda adiantada ${fmtSec(d)} s$speed"
+    }
+}
+
+/**
+ * Parêntese dos avisos da sincronia da legenda ("velocidade corrigida, atrasada 0,8 s"). Sem atraso e sem escala é
+ * "sincronia original", o caso do botão que tira um ajuste que estava errado.
+ */
+internal fun subSyncNote(d: Double, scale: Int): String = listOfNotNull(
+    "velocidade corrigida".takeIf { scale != 0 },
+    if (abs(d) < 0.005) null else (if (d > 0) "atrasada " else "adiantada ") + fmtSec(d) + " s",
+).joinToString(", ").ifEmpty { "sincronia original" }
+
+/**
+ * Chave do ajuste à mão salvo da legenda de fora. Temporada e episódio ficam 0 em filme. [sig] é a assinatura da fonte
+ * (o link muda a cada vez) e a legenda vale sem o que vem depois de ? ou #.
+ */
+internal fun subPairKey(type: String, tmdbId: Int, season: Int, episode: Int, sig: String, subUrl: String): String {
+    val series = type == "SERIES"
+    return "$type:$tmdbId:${if (series) season else 0}:${if (series) episode else 0}|$sig|" + subUrl.substringBefore('?').substringBefore('#')
 }
 
 /** Soma um passo e arredonda em centésimos, para não acumular 0,30000000004. */
@@ -130,9 +151,11 @@ internal fun sourceSig(src: MoviePlayerSource, title: String): String {
 }
 
 /** Fica com as [max] escolhas mais recentes. */
-internal fun keepNewest(all: Map<String, ExtAudioPick>, max: Int = 60): Map<String, ExtAudioPick> =
+internal fun keepNewest(all: Map<String, ExtAudioPick>, max: Int = 60): Map<String, ExtAudioPick> = keepNewest(all, max) { it.at }
+
+internal fun <V> keepNewest(all: Map<String, V>, max: Int, at: (V) -> Long): Map<String, V> =
     if (all.size <= max) all
-    else all.entries.sortedByDescending { it.value.at }.take(max).associate { it.key to it.value }
+    else all.entries.sortedByDescending { at(it.value) }.take(max).associate { it.key to it.value }
 
 /**
  * Por que uma fonte não serve como som, ou "" se serve. [usenet] é fonte de NZB e [debrid] o nome do serviço
@@ -211,9 +234,12 @@ internal fun parseSubs(body: String): List<SubCue> {
     return out.sortedBy { it.start }
 }
 
-/** Fala na tela no instante [posMs] com a legenda atrasada [delayMs]. */
-internal fun cueAt(cues: List<SubCue>, posMs: Long, delayMs: Long): String {
-    val t = posMs - delayMs
+/**
+ * Fala na tela no instante [posMs] com a legenda atrasada [delayMs]. [ratio] é a velocidade corrigida
+ * (SubtitleSync.ratio), e a fala de horário b aparece em b vezes [ratio] mais o atraso.
+ */
+internal fun cueAt(cues: List<SubCue>, posMs: Long, delayMs: Long, ratio: Double = 1.0): String {
+    val t = (posMs - delayMs) / ratio
     val active = cues.filter { it.start <= t && t <= it.end }
     if (active.isEmpty()) return ""
     return active.joinToString("\n") { it.text }
@@ -572,12 +598,20 @@ private class EnvelopeSink(sink: AudioSink, private val env: SyncEnvelope) : For
     override fun reset() { meter.reset(); super.reset() }
 }
 
-/** Fábrica do tocador com o ouvido do ajuste sozinho, gravando em [env]. */
+/**
+ * Fábrica do tocador com o ouvido do ajuste sozinho, gravando em [env], e os ajustes de som (AudioFxProcessor). O som que vai
+ * direto ao receptor (passthrough de AC3, E-AC3, DTS) não passa pelo processador, e o painel avisa. Forçar a decodificação
+ * deixaria mudo o DTS e o TrueHD nos aparelhos sem decodificador para eles (o app não leva decodificador de software).
+ */
 @OptIn(UnstableApi::class)
 internal fun envelopeRenderers(context: android.content.Context, env: SyncEnvelope): DefaultRenderersFactory =
     object : DefaultRenderersFactory(context) {
         override fun buildAudioSink(context: android.content.Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink? =
-            super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams)?.let { EnvelopeSink(it, env) }
+            androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                .setEnableFloatOutput(enableFloatOutput)
+                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                .setAudioProcessors(arrayOf(AudioFxProcessor()))
+                .build().let { EnvelopeSink(it, env) }
     }.setEnableDecoderFallback(true)
 
 /**

@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Delete
@@ -68,6 +69,7 @@ fun AddonManagerScreen(
     viewModel: AddonsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val byAddon by viewModel.byAddon.collectAsStateWithLifecycle()
     var input by remember { mutableStateOf("") }
     val keyboard = LocalSoftwareKeyboardController.current
     // Addon aberto pra reconfigurar no site (token vencido, opção nova etc). null = fechado.
@@ -100,7 +102,8 @@ fun AddonManagerScreen(
             com.joabtv.app.ui.common.PageHeader(
                 "Addons", Modifier.weight(1f),
                 sub = if (state.addons.isEmpty()) "Nenhum addon instalado"
-                else (if (ativos == 1) "1 ativo" else "$ativos ativos") + ". O primeiro da lista é o primeiro a ser buscado quando você dá Assistir.",
+                else (if (ativos == 1) "1 ativo" else "$ativos ativos") + (if (byAddon) ". O Assistir começa pelo primeiro da lista e segue a ordem quando ele não tem fonte."
+                    else ". O Assistir escolhe a melhor qualidade entre todos. Use Tornar preferido para ele começar sempre por um addon."),
             )
             // Atualizar lê os manifests na rede. Gira e trava até terminar.
             com.joabtv.app.ui.common.GlassCircleButton(
@@ -169,6 +172,9 @@ fun AddonManagerScreen(
                     isLast = index == state.addons.lastIndex,
                     onToggle = { viewModel.toggle(addon.url) },
                     onUp = { viewModel.moveUp(index) },
+                    preferred = index == 0 && byAddon,
+                    // Só addon com fontes de vídeo pode ser o preferido. Manifest ainda não lido não esconde o botão.
+                    onPrefer = { viewModel.makePreferred(index) }.takeIf { (index > 0 || !byAddon) && state.manifests[addon.url]?.resources?.let { "stream" in it } != false },
                     onDown = { viewModel.moveDown(index) },
                     onRemove = { viewModel.remove(addon.url) },
                     onEdit = { novo -> viewModel.editUrl(addon.url, novo) },
@@ -319,6 +325,8 @@ private fun AddonCard(
     onEdit: (String) -> Unit,
     onConfigureSite: () -> Unit,
     rows: AddonsViewModel.RowCount?,
+    preferred: Boolean = false,
+    onPrefer: (() -> Unit)? = null,
 ) {
     // Fileiras do addon no mesmo painel das outras portas (Minha Início e a ficha da loja).
     var showRows by remember(addon.url) { mutableStateOf(false) }
@@ -401,6 +409,7 @@ private fun AddonCard(
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     manifest?.version?.takeIf { it.isNotBlank() }?.let { TinyPill("v$it", TextTertiary) }
+                    if (preferred) TinyPill("Preferido", Accent)
                     // Estado como no .addon-status do webOS.
                     TinyPill(if (addon.enabled) "Ativo" else "Desligado", if (addon.enabled) Ok else DangerText)
                 }
@@ -482,6 +491,10 @@ private fun AddonCard(
                     tint = if (isLast) TextTertiary.copy(alpha = 0.35f) else TextSecondary,
                     modifier = Modifier.size(19.dp),
                 )
+            }
+            if (onPrefer != null) {
+                Spacer(Modifier.width(6.dp))
+                com.joabtv.app.ui.common.JoabButton("Tornar preferido", onPrefer, icon = Icons.Default.Star, compact = true)
             }
             if (rows != null && rows.all > 0) {
                 Spacer(Modifier.width(6.dp))

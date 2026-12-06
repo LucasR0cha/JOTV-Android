@@ -14,6 +14,9 @@ enum class PlatformMode { AUTO, TV, PHONE }
 /** Fonte que dá o som de um título ([sig] reconhece a fonte, o link muda) e o atraso em segundos. */
 data class ExtAudioPick(val sig: String, val delaySec: Double, val at: Long)
 
+/** Ajuste à mão da legenda de fora para um par de fonte e legenda. [scale] é o índice em SubtitleSync.SCALES. */
+data class SubSyncPick(val delaySec: Double, val scale: Int, val at: Long)
+
 /**
  * Um addon Stremio instalado. A ordem da lista é a prioridade (o 1º é tentado primeiro).
  * [id] é o id do manifest, serve para reconhecer o mesmo addon com URL configurada diferente.
@@ -65,7 +68,7 @@ internal val SCOPED_KEYS = listOf(
     "history_hidden_v1",
     "calendar_v1",
     "watched_movies_v1",
-    "recent_searches", "ext_audio_v1", "home_catalogs_v1", "sub_size", "sub_bg",
+    "recent_searches", "ext_audio_v1", "sub_sync_v1", "pref_sub_auto_sync", "home_catalogs_v1", "sub_size", "sub_bg",
     "pref_audio", "pref_max_quality", "pref_hero_trailer", "trakt_v1",
     "home_layout_v1", "home_hero_v1", "pref_subtitle_on", "pref_sub_lang", "collections_v1",
     "pref_theme", "pref_motion", "pref_menu_style", "pref_menu_addons", "pref_ui_size", "home_keep_v1", "home_seen_v1", "import_log_v1", "pref_auto_switch", "pref_source_timeout", "pref_auto_upgrade", "pref_debrid_cached_only", "pref_simkl_token", "pref_mdblist_key", "pref_wetrakr_key", "pref_publicmetadb_key", "pref_poster_template",
@@ -444,6 +447,20 @@ class PlatformPrefs @Inject constructor(
         set(value) { prefs.edit().putInt(sk("pref_max_quality"), value).apply() }
 
     /**
+     * Como o Assistir escolhe a fonte. "quality" é a melhor qualidade de qualquer addon (o de sempre) e "addon" segue a
+     * ordem de Gerenciar addons, com o primeiro como preferido e os seguintes de reserva.
+     */
+    var autoPick: String
+        get() = if (prefs.getString(sk("pref_auto_pick"), "quality") == "addon") "addon" else "quality"
+        set(value) { prefs.edit().putString(sk("pref_auto_pick"), if (value == "addon") "addon" else "quality").apply() }
+
+    /** Idioma da faixa de som que o player escolhe (código do OpenSubtitles, ver [SubLangs]). "orig" deixa a do arquivo. */
+    var audioLang: String
+        // Sem escolha, quem prefere legendado fica com a faixa do arquivo e o resto com português do Brasil.
+        get() = prefs.getString(sk("pref_audio_lang"), null)?.takeIf { it == "orig" || SubLangs.of(it) != null } ?: if (audioPref == "leg") "orig" else "pob"
+        set(value) { prefs.edit().putString(sk("pref_audio_lang"), value).apply() }
+
+    /**
      * Trailer mudo no destaque da Início. Observável porque a Início fica viva enquanto a pessoa
      * muda a opção em Configurações ou em Personalizar Início, e antes só via a troca ao reabrir o app.
      */
@@ -488,6 +505,11 @@ class PlatformPrefs @Inject constructor(
     var forcedSubs: Boolean
         get() = prefs.getBoolean(sk("pref_forced_subs"), true)
         set(value) { prefs.edit().putBoolean(sk("pref_forced_subs"), value).apply() }
+
+    /** Compara a legenda de fora com a legenda do próprio vídeo e acerta o atraso sozinho. Desligada por padrão (calibração de 06/12). O botão do player vale sempre. */
+    var subAutoSync: Boolean
+        get() = prefs.getBoolean(sk("pref_sub_auto_sync"), false)
+        set(value) { prefs.edit().putBoolean(sk("pref_sub_auto_sync"), value).apply() }
 
     /** Fontes na ordem da preferência do perfil (estável, igual ao sortSources do webOS). */
     fun sortStreams(list: List<com.joabtv.app.data.remote.StremioStream>) =
@@ -679,6 +701,11 @@ class PlatformPrefs @Inject constructor(
         get() = prefs.getString(sk("image_enhance_v1"), "") ?: ""
         set(value) { prefs.edit().putString(sk("image_enhance_v1"), value).apply() }
 
+    /** Ajustes de som do player deste perfil, no formato de AudioFxSettings.encode. Vazio é o padrão. */
+    var audioFx: String
+        get() = prefs.getString(sk("audio_fx_v1"), "") ?: ""
+        set(value) { prefs.edit().putString(sk("audio_fx_v1"), value).apply() }
+
     /** Escolhas de som de outra fonte por título, chave "TIPO:tmdbId". */
     var extAudioPicks: Map<String, ExtAudioPick>
         get() = runCatching {
@@ -692,6 +719,21 @@ class PlatformPrefs @Inject constructor(
             val o = org.json.JSONObject()
             value.forEach { (k, p) -> o.put(k, org.json.JSONObject().put("s", p.sig).put("d", p.delaySec).put("t", p.at)) }
             prefs.edit().putString(sk("ext_audio_v1"), o.toString()).apply()
+        }
+
+    /** Ajustes à mão da legenda de fora por par, chave de subPairKey. Fica fora do backup, como o som de outra fonte. */
+    var subSyncPicks: Map<String, SubSyncPick>
+        get() = runCatching {
+            val o = org.json.JSONObject(prefs.getString(sk("sub_sync_v1"), null) ?: "{}")
+            o.keys().asSequence().associateWith { k ->
+                val v = o.getJSONObject(k)
+                SubSyncPick(v.optDouble("d", 0.0), v.optInt("s", 0), v.optLong("at", 0L))
+            }
+        }.getOrDefault(emptyMap())
+        set(value) {
+            val o = org.json.JSONObject()
+            value.forEach { (k, p) -> o.put(k, org.json.JSONObject().put("d", p.delaySec).put("s", p.scale).put("at", p.at)) }
+            prefs.edit().putString(sk("sub_sync_v1"), o.toString()).apply()
         }
 
     /**

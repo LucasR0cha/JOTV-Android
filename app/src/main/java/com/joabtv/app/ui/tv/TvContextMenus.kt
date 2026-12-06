@@ -6,6 +6,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -84,5 +86,25 @@ internal fun TvEpisodeOptions(
         }, Modifier.fillMaxWidth(), icon = Icons.Default.CheckCircle, enabled = busy.isEmpty(), busy = busy == "season")
         error?.let { Text(it, color = LiveRed, fontSize = 1.rs, modifier = Modifier.padding(vertical = 0.5.r)) }
         TvButton(if (busy.isEmpty()) "Fechar" else "Cancelar", ::close, Modifier.fillMaxWidth())
+    }
+}
+
+/** Segurar OK num cartão de fileira da Início. Mesmos itens do webOS (home.js, openCardMenu). */
+@Composable
+internal fun TvRowOptions(
+    title: String,
+    rowTitle: String,
+    onDetails: () -> Unit,
+    onHide: () -> Unit,
+    onOrganize: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { delay(100); runCatching { first.requestFocus() } }
+    TvSourcePanel(title.ifBlank { "Título" }, "Na fileira $rowTitle", onDismiss) {
+        TvButton("Ver detalhes", onDetails, Modifier.fillMaxWidth().focusRequester(first), icon = Icons.Default.Info)
+        TvButton("Esconder esta fileira", onHide, Modifier.fillMaxWidth(), icon = Icons.Default.VisibilityOff)
+        TvButton("Organizar a Início", onOrganize, Modifier.fillMaxWidth(), icon = Icons.Default.GridView)
+        TvButton("Fechar", onDismiss, Modifier.fillMaxWidth())
     }
 }

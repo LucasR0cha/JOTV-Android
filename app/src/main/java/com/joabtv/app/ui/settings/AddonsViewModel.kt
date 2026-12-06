@@ -190,6 +190,20 @@ class AddonsViewModel @Inject constructor(
         persist(list)
     }
 
+    // Assistir pela ordem dos addons (PlatformPrefs.autoPick). O preferido é o primeiro da lista.
+    private val _byAddon = MutableStateFlow(prefs.autoPick == "addon")
+    val byAddon: StateFlow<Boolean> = _byAddon.asStateFlow()
+
+    /** Leva o addon para o topo e liga o Assistir pela ordem dos addons, com ele como preferido. */
+    fun makePreferred(index: Int) {
+        val list = _uiState.value.addons.toMutableList()
+        if (index < 0 || index >= list.size) return
+        list.add(0, list.removeAt(index))
+        persist(list)
+        prefs.autoPick = "addon"
+        _byAddon.value = true
+    }
+
     fun moveDown(index: Int) {
         val list = _uiState.value.addons.toMutableList()
         if (index < 0 || index >= list.size - 1) return

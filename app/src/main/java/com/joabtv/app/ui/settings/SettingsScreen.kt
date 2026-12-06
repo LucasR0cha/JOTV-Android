@@ -276,9 +276,32 @@ fun SettingsScreen(
                     PrefRow("Áudio preferido", listOf("any" to "Qualquer", "dub" to "Dublado", "leg" to "Legendado"), audio, viewModel::setAudio)
                     Spacer(Modifier.height(14.dp))
                     PrefRow("Qualidade máxima", listOf(0 to "Sem limite", 2160 to "4K", 1080 to "1080p", 720 to "720p"), maxQ, viewModel::setMaxQuality)
+                    Spacer(Modifier.height(14.dp))
+                    val autoPick by viewModel.autoPick.collectAsStateWithLifecycle()
+                    PrefRow("Assistir escolhe por", listOf("quality" to "Melhor qualidade", "addon" to "Ordem dos addons"), autoPick, viewModel::setAutoPick)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        if (autoPick == "addon") "O primeiro da lista em Addons é o preferido e os seguintes ficam de reserva. A qualidade máxima e o áudio continuam valendo"
+                        else "A melhor qualidade entre todos os addons. Em Ordem dos addons o Assistir começa pelo primeiro da lista",
+                        color = TextSecondary, fontSize = 13.sp,
+                    )
                 }
-                // Só no celular por enquanto. O detalhe da TV ainda mostra a lista, então a linha não aparece lá.
-                if (!isTv) {
+                run {
+                    val audioLang by viewModel.audioLang.collectAsStateWithLifecycle()
+                    var pickAudio by remember { mutableStateOf(false) }
+                    com.joabtv.app.ui.common.SettingsRow(
+                        icon = Icons.Default.Translate,
+                        title = "Idioma do áudio",
+                        sub = (if (audioLang == "orig") "O do arquivo" else SubLangs.label(audioLang)) + ". No arquivo com mais de um idioma, o player já abre nesta faixa",
+                        onClick = { pickAudio = true },
+                    )
+                    if (pickAudio) SubLangDialog(
+                        audioLang, title = "Idioma do áudio", extra = listOf("orig" to "O do arquivo"),
+                        onPick = { viewModel.setAudioLang(it); pickAudio = false }, onDismiss = { pickAudio = false },
+                    )
+                }
+                // Celular e TV (MovieDetailScreen e TvDetailScreen seguem showDetailSources).
+                run {
                     val sourcesInPlayer by viewModel.sourcesInPlayer.collectAsStateWithLifecycle()
                     com.joabtv.app.ui.common.SettingsRow(
                         icon = Icons.Default.PlayCircle,
@@ -329,6 +352,15 @@ fun SettingsScreen(
                         else "Desligada. Dá para escolher a faixa forçada no player, em Legendas",
                     trailing = { Switch(checked = forcedSubs, onCheckedChange = { viewModel.setForcedSubs(it) }, modifier = Modifier.focusProperties { canFocus = false }) },
                     onClick = { viewModel.setForcedSubs(!forcedSubs) },
+                )
+                val subAutoSync by viewModel.subAutoSync.collectAsStateWithLifecycle()
+                com.joabtv.app.ui.common.SettingsRow(
+                    icon = Icons.Default.Sync,
+                    title = "Sincronia automática da legenda",
+                    sub = if (subAutoSync) "Compara a legenda externa com a legenda do próprio vídeo e acerta o atraso. Na dúvida, não mexe"
+                        else "Desligada. O botão Ajustar sozinho continua no player, em Legendas",
+                    trailing = { Switch(checked = subAutoSync, onCheckedChange = { viewModel.setSubAutoSync(it) }, modifier = Modifier.focusProperties { canFocus = false }) },
+                    onClick = { viewModel.setSubAutoSync(!subAutoSync) },
                 )
                 val subSize by viewModel.subSize.collectAsStateWithLifecycle()
                 val subBg by viewModel.subBg.collectAsStateWithLifecycle()
@@ -888,20 +920,27 @@ private fun BusyButton(label: String, busyLabel: String?, onClick: () -> Unit) {
 
 /** Lista dos idiomas de legenda. Na TV o foco já começa no idioma atual. */
 @Composable
-private fun SubLangDialog(current: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
-    val langs = SubLangs.all
-    val start = langs.indexOfFirst { it.key == current }.coerceAtLeast(0)
+private fun SubLangDialog(
+    current: String,
+    onPick: (String) -> Unit,
+    onDismiss: () -> Unit,
+    title: String = "Idioma da legenda",
+    /** Opções antes dos idiomas, como "O do arquivo" no idioma do áudio. */
+    extra: List<Pair<String, String>> = emptyList(),
+) {
+    val langs = extra + SubLangs.all.map { it.key to it.label }
+    val start = langs.indexOfFirst { it.first == current }.coerceAtLeast(0)
     val list = rememberLazyListState(initialFirstVisibleItemIndex = (start - 2).coerceAtLeast(0))
     val isTv = com.joabtv.app.ui.common.LocalIsTv.current
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = BackgroundCard,
-        title = { Text("Idioma da legenda", color = TextPrimary, fontWeight = FontWeight.ExtraBold) },
+        title = { Text(title, color = TextPrimary, fontWeight = FontWeight.ExtraBold) },
         text = {
             LazyColumn(Modifier.heightIn(max = 420.dp), state = list, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                itemsIndexed(langs, key = { _, l -> l.key }) { i, l ->
+                itemsIndexed(langs, key = { _, l -> l.first }) { i, l ->
                     val fr = remember { FocusRequester() }
-                    LangOption(l.label, l.key == current, Modifier.focusRequester(fr)) { onPick(l.key) }
+                    LangOption(l.second, l.first == current, Modifier.focusRequester(fr)) { onPick(l.first) }
                     // No celular o toque basta. Foco puxado ali acenderia a borda sem ninguém pedir.
                     if (isTv && i == start) LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
                 }

@@ -794,6 +794,9 @@ class MoviesHomeViewModel @Inject constructor(
     }.getOrNull()
 
     /** Abre o grid "Ver Tudo" para [query]. Carrega EXATAMENTE o conteúdo que a fileira mostra. */
+    /** Esconde a fileira da Início neste perfil (segurar OK num cartão da TV). Volta em Minha Início. */
+    fun hideRow(key: String) = prefs.setHomeRowEnabled(key, false)
+
     /** Fecha o grid "Ver Tudo" e volta pras fileiras da home. */
     fun closeCatalog() {
         _uiState.update { it.copy(gridQuery = null, gridItems = emptyList(), gridPage = 1, gridTotalPages = 1) }

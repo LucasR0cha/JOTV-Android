@@ -54,6 +54,40 @@ class SubtitleSyncTest {
     }
 
     @Test
+    fun `a conta da legenda de fora da o mesmo que o javascript em todos os casos`() {
+        val fit = fixture.getJSONObject("fit")
+        fun longs(a: JSONArray) = LongArray(a.length()) { a.getLong(it) }
+        // Arredondamento das sete velocidades.
+        val rounding = fit.getJSONObject("rounding")
+        val scaled = rounding.getJSONArray("scaled")
+        assertEquals(SubtitleSync.SCALES.size, scaled.length())
+        for (k in SubtitleSync.SCALES.indices) {
+            assertEquals("escala $k", doubles(scaled.getJSONArray(k)).toList(), SubtitleSync.scaled(longs(rounding.getJSONArray("ms")), k).toList())
+        }
+        val cases = fit.getJSONArray("cases")
+        assertTrue("poucos casos no bloco fit", cases.length() >= 30)
+        for (i in 0 until cases.length()) {
+            val c = cases.getJSONObject(i)
+            val name = c.getString("name")
+            val a = c.getJSONArray("tracks")
+            val tracks = (0 until a.length()).map { j ->
+                val t = a.getJSONObject(j)
+                SubTrack(j + 1, "S_TEXT/UTF8", t.getString("lang"), t.getString("name"), t.getBoolean("forced"), doubles(t.getJSONArray("times")))
+            }
+            val o = c.getJSONObject("opts")
+            val g = SubtitleSync.fit(tracks, longs(c.getJSONArray("extMs")), o.getString("lang"), o.getDouble("around"), o.getDouble("delay"), o.getInt("scale"))
+            val e = c.getJSONObject("expect")
+            assertEquals("$name estado", e.getString("state"), g.state)
+            assertEquals("$name motivo", e.getString("why"), g.why)
+            assertEquals("$name escala", e.getInt("scale"), g.scale)
+            assertEquals("$name atraso", e.getDouble("delaySec"), g.delaySec, 0.0)
+            assertEquals("$name exato", e.getBoolean("exact"), g.exact)
+            assertEquals("$name z", e.getDouble("z"), g.z, 1e-9)
+            assertEquals("$name gap", e.getDouble("gap"), g.gap, 1e-9)
+        }
+    }
+
+    @Test
     fun `pares pesados na frente gastam o teto da busca`() {
         // O primeiro caso do arquivo é a mesma legenda com corte de 7,35 s.
         val c = fixture.getJSONArray("cases").getJSONObject(0)

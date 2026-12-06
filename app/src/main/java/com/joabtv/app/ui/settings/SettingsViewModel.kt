@@ -151,6 +151,15 @@ class SettingsViewModel @Inject constructor(
     val maxQuality: StateFlow<Int> = _maxQuality.asStateFlow()
     fun setMaxQuality(v: Int) { platformPrefs.maxQuality = v; _maxQuality.value = v }
 
+    // Assistir pela melhor qualidade ou pela ordem dos addons, e o idioma da faixa de som que o player escolhe.
+    private val _autoPick = MutableStateFlow(platformPrefs.autoPick)
+    val autoPick: StateFlow<String> = _autoPick.asStateFlow()
+    fun setAutoPick(v: String) { platformPrefs.autoPick = v; _autoPick.value = platformPrefs.autoPick }
+
+    private val _audioLang = MutableStateFlow(platformPrefs.audioLang)
+    val audioLang: StateFlow<String> = _audioLang.asStateFlow()
+    fun setAudioLang(v: String) { platformPrefs.audioLang = v; _audioLang.value = platformPrefs.audioLang }
+
     // Mesmo valor que a Início e o Personalizar Início seguem, assim os dois botões nunca discordam.
     val heroTrailer: StateFlow<Boolean> = platformPrefs.heroTrailerFlow
     fun setHeroTrailer(v: Boolean) { platformPrefs.heroTrailer = v }
@@ -167,6 +176,11 @@ class SettingsViewModel @Inject constructor(
     private val _forcedSubs = MutableStateFlow(platformPrefs.forcedSubs)
     val forcedSubs: StateFlow<Boolean> = _forcedSubs.asStateFlow()
     fun setForcedSubs(v: Boolean) { platformPrefs.forcedSubs = v; _forcedSubs.value = v }
+
+    // Desligada tira só a conta sozinha. O botão Ajustar sozinho e o ajuste à mão salvo continuam no player.
+    private val _subAutoSync = MutableStateFlow(platformPrefs.subAutoSync)
+    val subAutoSync: StateFlow<Boolean> = _subAutoSync.asStateFlow()
+    fun setSubAutoSync(v: Boolean) { platformPrefs.subAutoSync = v; _subAutoSync.value = v }
 
     // Tamanho e fundo da legenda. O player lê os mesmos valores do perfil.
     private val _subSize = MutableStateFlow(platformPrefs.subSize)
@@ -372,9 +386,12 @@ class SettingsViewModel @Inject constructor(
     private fun reloadStateAfterRestore() {
         _audio.value = platformPrefs.audioPref
         _maxQuality.value = platformPrefs.maxQuality
+        _autoPick.value = platformPrefs.autoPick
+        _audioLang.value = platformPrefs.audioLang
         _subOn.value = platformPrefs.subtitleOn
         _subLang.value = platformPrefs.subLang
         _forcedSubs.value = platformPrefs.forcedSubs
+        _subAutoSync.value = platformPrefs.subAutoSync
         _subSize.value = platformPrefs.subSize
         _subBg.value = platformPrefs.subBg
         _autoSwitch.value = platformPrefs.autoSwitchSources

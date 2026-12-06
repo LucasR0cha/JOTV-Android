@@ -75,6 +75,10 @@ data class StremioStream(
     val aggregator: Boolean = false,
     /** Addon de dentro do agregador ("Comet", "Torrentio"). Vazio fora de agregador. Serve ao cartão e ao formatador. */
     val origin: String = "",
+    /** Posição do addon em Gerenciar addons, posta pela busca. O Assistir pela ordem dos addons começa pelo 0. */
+    val addonRank: Int = 0,
+    /** Todos os addons de cima já responderam quando esta lista saiu. A escolha antecipada pela ordem dos addons espera isso. */
+    val addonSettled: Boolean = true,
 )
 
 /**
@@ -375,7 +379,12 @@ class StremioAddonService @Inject constructor(
                 // Ordem = a do GERENCIADOR DE ADDONS (slots seguem a lista do usuário) e, dentro
                 // de cada addon, a maior qualidade primeiro. Antes ordenava só por qualidade e
                 // a prioridade que a pessoa montou não valia de nada.
-                onPartial(slots.filterNotNull().flatMap { l -> if (l.firstOrNull()?.aggregator == true) l else l.sortedByDescending { s -> s.qualityRank } })
+                // Cada fonte leva a posição do addon e se os addons de cima já responderam (Assistir pela ordem dos addons).
+                val firstPending = slots.indexOfFirst { it == null }.let { if (it < 0) slots.size else it }
+                onPartial(slots.withIndex().filter { it.value != null }.flatMap { (rank, l) ->
+                    (if (l!!.firstOrNull()?.aggregator == true) l else l.sortedByDescending { s -> s.qualityRank })
+                        .map { s -> s.copy(addonRank = rank, addonSettled = rank <= firstPending) }
+                })
             }
         }.joinAll()
     }

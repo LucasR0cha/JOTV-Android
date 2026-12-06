@@ -225,6 +225,9 @@ private fun TvHomeScreenBody(
         BoxWithConstraints(Modifier.fillMaxSize()) {
             var pendingRemoveContinue by remember { mutableStateOf<MovieItem?>(null) }
             var continueOptions by remember { mutableStateOf<MovieItem?>(null) }
+            // Segurar OK num cartão de fileira abre Ver detalhes, Esconder esta fileira e Organizar a Início (como no webOS).
+            var rowOptions by remember { mutableStateOf<Pair<MovieItem, com.joabtv.app.data.local.HomeRowPref>?>(null) }
+            val context = androidx.compose.ui.platform.LocalContext.current
             val pageTop = 32.r.coerceAtMost(maxHeight * .5f)
             val pageHeight = maxHeight - pageTop
             // A área das fileiras começa acima dos botões do destaque (cada fileira é uma página
@@ -303,9 +306,23 @@ private fun TvHomeScreenBody(
                 ) {
                     homeRails(state, viewModel, onItemClick, onFocus = { pendingFocus.value = it }, onTrailer = ::playCard,
                         onRemoveContinue = { continueOptions = it },
+                        onRowOptions = { item, row -> rowOptions = item to row },
                         collections = collections, onFolderClick = onFolderClick,
                         pageHeight = if (peekLayout) Dp.Unspecified else pageHeight, onPageContentHeight = { railContentHeight = it })
                 }
+            }
+            rowOptions?.let { (item, row) ->
+                TvRowOptions(
+                    title = item.title, rowTitle = row.displayTitle,
+                    onDetails = { rowOptions = null; onItemClick(item) },
+                    onHide = {
+                        rowOptions = null
+                        viewModel.hideRow(row.key)
+                        android.widget.Toast.makeText(context, "${row.displayTitle} escondida. Volte em Minha Início", android.widget.Toast.LENGTH_LONG).show()
+                    },
+                    onOrganize = { rowOptions = null; onCustomizeHome() },
+                    onDismiss = { rowOptions = null },
+                )
             }
             continueOptions?.let { item ->
                 val episode = state.continueEpisode[item.tmdbId].orEmpty()
@@ -588,6 +605,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.homeRails(
     onFocus: (MovieItem) -> Unit,
     onTrailer: (MoviesHomeViewModel.TrailerCard) -> Unit,
     onRemoveContinue: (MovieItem) -> Unit,
+    onRowOptions: (MovieItem, com.joabtv.app.data.local.HomeRowPref) -> Unit,
     collections: List<MediaCollection>,
     onFolderClick: (String, String) -> Unit,
     pageHeight: Dp,
@@ -619,34 +637,34 @@ private fun androidx.compose.foundation.lazy.LazyListScope.homeRails(
                 val shown = remember(episodes) { episodes.map { it.item } }
                 val badges = remember(episodes) { episodes.associate { it.item.tmdbId to it.badge } }
                 val subs = remember(episodes) { episodes.associate { it.item.tmdbId to it.sub } }
-                PosterRail(
+                PosterRail(onLongClick = { onRowOptions(it, row) }, title = 
                     row.displayTitle, shown, onItemClick, onFocus,
                     badges = badges, subs = subs,
                     pageHeight = pageHeight, onPageContentHeight = onPageContentHeight,
                 )
             }
             SystemRow.RECOMMENDED -> if (state.recommended.isNotEmpty()) item(key = row.key) {
-                PosterRail(row.title.ifBlank { "Porque você assistiu ${state.recommendedBecause}" }, state.recommended, onItemClick, onFocus,
+                PosterRail(onLongClick = { onRowOptions(it, row) }, title = row.title.ifBlank { "Porque você assistiu ${state.recommendedBecause}" }, state.recommended, onItemClick, onFocus,
                     pageHeight = pageHeight, onPageContentHeight = onPageContentHeight)
             }
             SystemRow.TRENDING_MOVIES -> if (state.trendingMovies.isNotEmpty()) item(key = row.key) {
-                PosterRail(row.displayTitle, state.trendingMovies, onItemClick, onFocus,
+                PosterRail(onLongClick = { onRowOptions(it, row) }, title = row.displayTitle, state.trendingMovies, onItemClick, onFocus,
                     pageHeight = pageHeight, onPageContentHeight = onPageContentHeight,
                     seeAll = { viewModel.openCatalog(CatalogQuery(row.displayTitle, CatalogType.MOVIE, CatalogEndpoint.TRENDING)) })
             }
             SystemRow.TRENDING_TV -> if (state.trendingTv.isNotEmpty()) item(key = row.key) {
-                PosterRail(row.displayTitle, state.trendingTv, onItemClick, onFocus,
+                PosterRail(onLongClick = { onRowOptions(it, row) }, title = row.displayTitle, state.trendingTv, onItemClick, onFocus,
                     pageHeight = pageHeight, onPageContentHeight = onPageContentHeight,
                     seeAll = { viewModel.openCatalog(CatalogQuery(row.displayTitle, CatalogType.SERIES, CatalogEndpoint.TRENDING)) })
             }
             SystemRow.NOW_PLAYING -> if (state.nowPlaying.isNotEmpty()) item(key = row.key) {
-                PosterRail(row.displayTitle, state.nowPlaying, onItemClick, onFocus,
+                PosterRail(onLongClick = { onRowOptions(it, row) }, title = row.displayTitle, state.nowPlaying, onItemClick, onFocus,
                     pageHeight = pageHeight, onPageContentHeight = onPageContentHeight,
                     seeAll = { viewModel.openCatalog(CatalogQuery(row.displayTitle, CatalogType.MOVIE, CatalogEndpoint.NOW_PLAYING)) })
             }
             SystemRow.RELEASES -> if (state.releases2026.isNotEmpty()) item(key = row.key) {
                 val title = row.title.ifBlank { "Lançamentos ${state.releasesYear}" }
-                PosterRail(title, state.releases2026, onItemClick, onFocus,
+                PosterRail(onLongClick = { onRowOptions(it, row) }, title = title, state.releases2026, onItemClick, onFocus,
                     pageHeight = pageHeight, onPageContentHeight = onPageContentHeight,
                     seeAll = { viewModel.openCatalog(CatalogQuery(title, CatalogType.MOVIE, genreId = null, sort = MoviesHomeViewModel.SORT_RELEASE_MOVIE, year = state.releasesYear)) })
             }
@@ -655,7 +673,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.homeRails(
             }
             SystemRow.GENRES -> {
                 items(state.homeSections, key = { it.id }) { sec ->
-                    PosterRail(sec.title, sec.items, onItemClick, onFocus,
+                    PosterRail(onLongClick = { onRowOptions(it, row) }, title = sec.title, sec.items, onItemClick, onFocus,
                         pageHeight = pageHeight, onPageContentHeight = onPageContentHeight,
                         onNearEnd = { viewModel.loadMoreSectionItems(sec.id) }, seeAll = { viewModel.openCatalog(sec.query) })
                 }
@@ -674,7 +692,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.homeRails(
             } else state.addonRows.firstOrNull { it.ref.key == row.key }?.takeIf { it.loading || it.items.isNotEmpty() }?.let { ar ->
                 item(key = row.key) {
                     if (ar.items.isEmpty()) TvSkeletonRail()
-                    else PosterRail(ar.title, ar.items, onItemClick, onFocus,
+                    else PosterRail(onLongClick = { onRowOptions(it, row) }, title = ar.title, ar.items, onItemClick, onFocus,
                         pageHeight = pageHeight, onPageContentHeight = onPageContentHeight,
                         onNearEnd = if (ar.more) ({ viewModel.loadAddonRow(ar.ref.key) }) else null, pageKey = ar.skip)
                 }
@@ -685,6 +703,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.homeRails(
 
 @Composable
 private fun PosterRail(
+    /** Segurar OK num cartão (menu da fileira). Primeiro de propósito, para as chamadas seguirem posicionais depois do title. */
+    onLongClick: ((MovieItem) -> Unit)?,
     title: String,
     items: List<MovieItem>,
     onItemClick: (MovieItem) -> Unit,
@@ -718,7 +738,7 @@ private fun PosterRail(
                 item = item, onClick = { onItemClick(item) }, width = tvPosterWidth.forShape(rowShape),
                 progress = progress?.get(item.tmdbId), subtitle = subs?.get(item.tmdbId), badge = badges?.get(item.tmdbId),
                 onFocus = { onFocus(item) }, qualityNeighbors = { items.subList(index + 1, minOf(items.size, index + 8)) },
-                posterShape = rowShape,
+                posterShape = rowShape, onLongClick = onLongClick?.let { f -> { f(item) } },
             )
         }
         if (seeAll != null) item(key = "seeAll") { SeeAllCard(seeAll) }

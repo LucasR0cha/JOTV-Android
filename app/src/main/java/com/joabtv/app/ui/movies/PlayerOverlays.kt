@@ -48,12 +48,13 @@ import kotlinx.coroutines.delay
 
 // Camadas que aparecem por cima do vídeo. Cada uma só desenha, a regra fica no player.
 
-/** Legenda externa desenhada pelo app, com o atraso escolhido (.pl-subs e .pl-sub-line). */
+/** Legenda externa desenhada pelo app, com o atraso e a velocidade ([ratio]) escolhidos (.pl-subs e .pl-sub-line). */
 @Composable
 internal fun BoxScope.ExternalSubtitle(
     cues: List<SubCue>,
     player: androidx.media3.common.Player,
     delayMs: Long,
+    ratio: Double,
     sizeScale: Float,
     withBg: Boolean,
     isTv: Boolean,
@@ -67,7 +68,7 @@ internal fun BoxScope.ExternalSubtitle(
             delay(50)
         }
     }
-    val line = cueAt(cues, subPos, delayMs)
+    val line = cueAt(cues, subPos, delayMs, ratio)
     if (line.isEmpty()) return
     Text(
         line, color = Color.White, textAlign = TextAlign.Center,
