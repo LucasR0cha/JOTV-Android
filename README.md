@@ -42,7 +42,7 @@ O JOTV não hospeda nem distribui vídeo nenhum. Leia o [aviso legal](#aviso-leg
 ### JOTV 1.0.35
 
 As fontes do Easynews pelo AIOStreams (Easynews, Easynews+ e Easynews++) tocam direto do servidor do Easynews, como link comum, em todas as versões. O usuário e a senha que vêm no link só vão para o próprio servidor do vídeo, e no Roku as legendas de outros servidores são baixadas à parte, sem a senha.
-Os catálogos e as listas do BingeCat voltaram a aparecer na Início, no painel Fileiras e na conta Nuvio. A lista do som de outra fonte vem separada por addon e plugin, na ordem da sua configuração, e as fontes que não servem como som saíram dela. No Android, o Ajustar sozinho em remux tenta de novo decodificando os dois sons pelo próprio aparelho enquanto ouve, quando o aparelho decodifica o formato da faixa.
+Fora do Roku, os catálogos e as listas do BingeCat voltaram a aparecer na Início, no painel Fileiras e na conta Nuvio, e a lista do som de outra fonte vem separada por addon e plugin, na ordem da sua configuração, sem as fontes que não servem como som. No Android, o Ajustar sozinho em remux tenta de novo decodificando os dois sons pelo próprio aparelho enquanto ouve, quando o aparelho decodifica o formato da faixa.
 No Windows e no Linux, voltar alguns minutos no vídeo fica imediato, porque o player guarda o trecho que já tocou. No Android isso é a opção "Voltar no vídeo sem esperar" em Configurações, Reprodução, que vem desligada.
 
 [Android, LG, Samsung e Windows](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.35) · [Linux x64 e ARM64](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.9) · [Roku](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.12)
