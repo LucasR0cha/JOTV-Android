@@ -161,16 +161,28 @@ private fun dataSourceFactory(
 
 /**
  * Fonte de mídia com o DNS do app, os cabeçalhos da fonte e arquivos locais. [audioOnly] é o tocador do som de outra
- * fonte, que guarda só o som do arquivo (audioOnlyExtractors).
+ * fonte, que guarda só o som do arquivo (audioOnlyExtractors). Com [cache] o que já tocou fica no disco da sessão (PlayCache).
  */
 @OptIn(UnstableApi::class)
 private fun mediaSourceFactory(
     context: android.content.Context, headers: Map<String, String> = emptyMap(), audioOnly: Boolean = false,
+    cache: androidx.media3.datasource.cache.Cache? = null,
 ): DefaultMediaSourceFactory {
-    val data = dataSourceFactory(context, headers)
+    val data = withPlayCache(dataSourceFactory(context, headers), cache)
     return (if (audioOnly) DefaultMediaSourceFactory(data, audioOnlyExtractors()) else DefaultMediaSourceFactory(data))
         .setLoadErrorHandlingPolicy(SilentLinkPolicy)
 }
+
+/**
+ * Leitura pelo cache da sessão, com a rede embaixo (os cabeçalhos e a conta de velocidade ficam nela). Erro do disco
+ * manda a leitura direto para a rede. Sem [cache] devolve a rede como está.
+ */
+@OptIn(UnstableApi::class)
+private fun withPlayCache(
+    upstream: androidx.media3.datasource.DataSource.Factory, cache: androidx.media3.datasource.cache.Cache?,
+): androidx.media3.datasource.DataSource.Factory = if (cache == null) upstream
+    else androidx.media3.datasource.cache.CacheDataSource.Factory().setCache(cache).setUpstreamDataSourceFactory(upstream)
+        .setFlags(androidx.media3.datasource.cache.CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
 /** Nome curto da fonte para avisos ("FrostStream · Servidor Neon · Dublado"). */
 private fun extName(src: MoviePlayerSource, title: String) =
@@ -341,9 +353,11 @@ private fun PlayerSourceEffects(s: PlayerSession) = with(s) {
     DisposableEffect(Unit) { onDispose { usenetPlayback?.close(); usenetPlayback = null } }
     LaunchedEffect(streamUrl, activeStreamHeaders, reloadToken) {
         val url = streamUrl ?: return@LaunchedEffect
+        // Cache da sessão em disco. Abre na primeira fonte e vale até sair do player.
+        val cache = playCache()
         triedUrls += url
         // Outro vídeo tem outro tempo. O que o ajuste sozinho ouviu do anterior não serve mais.
-        mainEnvelope.clear(); stopAutoSync()
+        mainEnvelope.clear(); mainEnvelope.wantPcm = false; stopAutoSync()
         // O vídeo pelo motor NNTP do app fica sem a pista da legenda. Uma segunda leitura no fim do arquivo
         // atrapalharia a antecipação do que está tocando.
         mainData = null
@@ -376,8 +390,17 @@ private fun PlayerSourceEffects(s: PlayerSession) = with(s) {
             val factory = androidx.media3.datasource.DataSource.Factory {
                 com.joabtv.app.data.usenet.UsenetDataSource(pb.media).apply { addTransferListener(MediaSpeed.listener) }
             }
-            exoPlayer.setMediaSource(androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(factory)
-                .createMediaSource(MediaItem.fromUri("usenet://play/" + android.net.Uri.encode(pb.media.name))))
+            // O NNTP fica fora do cache da sessão nesta versão (motivo usenet), pois esse caminho nunca rodou de verdade.
+            val seq = ++playSeq
+            val nntpUri = "usenet://play/" + android.net.Uri.encode(pb.media.name)
+            val nntpSkip = com.joabtv.app.ui.common.playCacheSkip(nntpUri, null)
+            if (cache != null && nntpSkip.isNotEmpty()) com.joabtv.app.ui.common.PlayCache.log("fonte fora motivo=$nntpSkip")
+            val nntpCache = cache?.takeIf { nntpSkip.isEmpty() }
+            val nntpItem = MediaItem.Builder().setUri(nntpUri)
+                .apply { if (nntpCache != null) setCustomCacheKey(com.joabtv.app.ui.common.playCacheKey(seq, nntpUri)) }.build()
+            seekClock.reset()
+            exoPlayer.setMediaSource(androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(withPlayCache(factory, nntpCache))
+                .createMediaSource(nntpItem))
             exoPlayer.prepare()
             if (!didSeek && pendingSeekMs > 0) { exoPlayer.seekTo(pendingSeekMs); didSeek = true }
             return@LaunchedEffect
@@ -424,10 +447,19 @@ private fun PlayerSourceEffects(s: PlayerSession) = with(s) {
             adaptiveTried = recovery != null
             val mime = recovery?.mimeType ?: sniffedMime[play]
             playingUri = play; playingHeaders = playbackHeaders
-            val item = mediaItemFor(context, recovery?.url ?: play).buildUpon().apply { if (mime != null) setMimeType(mime) }.build()
+            val base = mediaItemFor(context, recovery?.url ?: play).buildUpon().apply { if (mime != null) setMimeType(mime) }.build()
+            // Só arquivo direto remoto entra no cache da sessão, com chave nova a cada abertura (link refeito não mistura bytes).
+            val seq = ++playSeq
+            val target = base.localConfiguration?.uri?.toString().orEmpty()
+            val skip = com.joabtv.app.ui.common.playCacheSkip(target, mime)
+            if (cache != null && skip.isNotEmpty()) com.joabtv.app.ui.common.PlayCache.log("fonte fora motivo=$skip")
+            val sourceCache = cache?.takeIf { skip.isEmpty() }
+            val item = if (sourceCache == null) base
+                else base.buildUpon().setCustomCacheKey(com.joabtv.app.ui.common.playCacheKey(seq, target)).build()
             // Arquivo direto. O ajuste sozinho lê os horários da legenda embutida dele pelo mesmo caminho de dados.
             if (mime == null) item.localConfiguration?.uri?.let { mainData = dataSourceFactory(context, playbackHeaders, metered = false) to it }
-            exoPlayer.setMediaSource(mediaSourceFactory(context, playbackHeaders).createMediaSource(item))
+            seekClock.reset()
+            exoPlayer.setMediaSource(mediaSourceFactory(context, playbackHeaders, cache = sourceCache).createMediaSource(item))
             exoPlayer.prepare()
             if (!didSeek && pendingSeekMs > 0) { exoPlayer.seekTo(pendingSeekMs); didSeek = true }
             // Transmitindo: mantém o player local MUDO (o Cast recebe a fonte em efeito próprio).
@@ -459,6 +491,14 @@ private fun PlayerSourceEffects(s: PlayerSession) = with(s) {
                     switching = false // novo episódio no ar, tira o loading da troca
                 }
                 if (state == Player.STATE_ENDED) playbackEnded = true
+            }
+            // Linha seek do registro do PlayCache. Sai também com o cache desligado, para comparar.
+            override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK)
+                    seekClock.seek(old.positionMs, new.positionMs, android.os.SystemClock.elapsedRealtime())?.let(com.joabtv.app.ui.common.PlayCache::log)
+            }
+            override fun onRenderedFirstFrame() {
+                seekClock.frame(android.os.SystemClock.elapsedRealtime())?.let(com.joabtv.app.ui.common.PlayCache::log)
             }
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 // Falha da melhoria de imagem não é falha da fonte. Desliga a melhoria e segue do mesmo ponto.
@@ -723,6 +763,8 @@ private fun PlayerPlaybackEffects(s: PlayerSession) = with(s) {
     DisposableEffect(Unit) {
         onDispose {
             extSync?.release(); exoPlayer.release(); mediaSession.release(); ScrubThumbnailer.release()
+            // Depois do release do player, o cache da sessão é fechado e apagado fora da tela.
+            closePlayCache()
             // Saiu do player, o aparelho para de baixar e de compartilhar o torrent.
             Torrents.ifStarted()?.let { e -> Thread { e.stopAll() }.start() }
         }
@@ -1316,7 +1358,7 @@ private fun PlayerScreenContent(s: PlayerSession) = with(s) {
                 autoText = when {
                     !autoBusy -> autoNote
                     paused -> "Dê play para eu ouvir os dois áudios"
-                    else -> "Ouvindo os dois áudios…"
+                    else -> listeningText()
                 },
                 onAuto = { autoSync(manual = true) },
                 television = isTv,
@@ -1590,6 +1632,9 @@ internal class PlayerSession(
     var autoBusy by run { mutableStateOf(false) }
     /** Resultado do último ajuste sozinho, mostrado na barra de sincronia. */
     var autoNote by run { mutableStateOf("") }
+    /** Remux. Os sons saem decodificados pelo aparelho enquanto o ajuste ouve. */
+    var autoDecoding by run { mutableStateOf(false) }
+    fun listeningText() = if (autoDecoding) "Ouvindo os dois áudios (o som sai decodificado enquanto ouço)…" else "Ouvindo os dois áudios…"
     // Transmitindo p/ Chromecast (mídia roda na TV; celular vira controle)
     var casting by run { mutableStateOf(false) }
     // Overlay de gesto (volume/brilho) — null = escondido
@@ -1665,6 +1710,17 @@ internal class PlayerSession(
     // Controle pela tela bloqueada, fone Bluetooth e Google Assistant. Só o player LOCAL —
     // o Cast tem a própria sessão separada via Google Cast framework.
     val mediaSession = androidx.media3.session.MediaSession.Builder(context, exoPlayer).build()
+
+    // Cache da sessão em disco (PlayCache). A abertura corre fora da tela, então sair do player no meio não perde a
+    // instância, e closePlayCache fecha só o que esta sessão abriu.
+    private var playCacheOpen: kotlinx.coroutines.Deferred<androidx.media3.datasource.cache.SimpleCache?>? = null
+    /** Número de cada abertura de fonte nesta sessão, que entra na chave do cache. */
+    var playSeq = 0
+    val seekClock = com.joabtv.app.ui.common.SeekClock()
+    suspend fun playCache(): androidx.media3.datasource.cache.SimpleCache? =
+        (playCacheOpen ?: com.joabtv.app.ui.common.PlayCache.open(context, com.joabtv.app.ui.common.PlayCache.enabled(context, isTv))
+            .also { playCacheOpen = it }).await()
+    fun closePlayCache() { playCacheOpen?.let { com.joabtv.app.ui.common.PlayCache.close(context, it) } }
 
     // ── CAST: ao conectar uma sessão Chromecast, transfere a reprodução p/ a TV ──
     val castContext = run {
@@ -1747,7 +1803,7 @@ internal class PlayerSession(
         extData = null
         subTry?.job?.cancel(); subTry = null
     }
-    fun stopAutoSync() { autoJob?.cancel(); autoJob = null; autoBusy = false; autoNote = "" }
+    fun stopAutoSync() { autoJob?.cancel(); autoJob = null; autoBusy = false; autoDecoding = false; autoNote = "" }
 
     /** Legendas do vídeo que toca. Ficam guardadas enquanto o vídeo for o mesmo, e leitura que falhou é tentada de novo. */
     private fun mainSubsAsync(): kotlinx.coroutines.Deferred<List<SubTrack>?>? {
@@ -1920,7 +1976,12 @@ internal class PlayerSession(
                     val near = prior?.takeIf { hinted < 4 }
                     if (prior != null) hinted++
                     val blocked = mainEnvelope.blocked ?: ext.blocked
-                    if (blocked != null) { note = blocked; break }
+                    if (blocked != null) {
+                        // Remux. O som vai codificado direto ao receptor. Os dois passam a sair decodificados pelo aparelho
+                        // enquanto o ajuste ouve, quando ele tem decodificador para os dois lados. Senão fica o aviso.
+                        if (!sync.decode()) { note = mainEnvelope.blocked ?: ext.blocked ?: blocked; break }
+                        autoDecoding = true
+                    }
                     // Daqui em diante a resposta vem do som, e os dois tocadores passam a medir o que tocam.
                     sync.listen(true)
                     val g = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { delayFinder.find(mainEnvelope, ext, near) }
@@ -1960,6 +2021,7 @@ internal class PlayerSession(
                 }
             } finally {
                 sync.listen(false)
+                autoDecoding = false
             }
         }
     }
@@ -2385,6 +2447,8 @@ internal class PlayerSession(
             ) 2 else 0,
             kind = s.stream?.kind.orEmpty(),
             addonRank = s.stream?.addonRank ?: 0, addonSettled = s.stream?.addonSettled ?: true,
+            nzb = s.stream?.nzbUrl?.isNotBlank() == true,
+            name = s.stream?.name.orEmpty(),
         )
     }
 
@@ -2454,7 +2518,7 @@ internal class PlayerSession(
         // Mesma barra do detalhe (SourceFilters.kt), sobre o que se sabe de cada fonte.
         val known = facts().associateBy { it.url }
         val fact = { s: com.joabtv.app.data.remote.StremioStream ->
-            known[s.url]?.copy(addon = s.addon, label = s.releaseText.ifBlank { s.label }) ?: com.joabtv.app.data.remote.SourceFacts(s.url, s.addon, s.releaseText.ifBlank { s.label }, s.qualityRank, kind = s.kind)
+            known[s.url]?.copy(addon = s.addon, label = s.releaseText.ifBlank { s.label }) ?: com.joabtv.app.data.remote.SourceFacts(s.url, s.addon, s.releaseText.ifBlank { s.label }, s.qualityRank, kind = s.kind, nzb = s.nzbUrl.isNotBlank(), name = s.name)
         }
         val chips = sourceChips(groups, fact, sourceFilter, sourceAddon)
         val filtered = sourceFilter != "all" || sourceAddon != "all"
@@ -2590,35 +2654,41 @@ internal class PlayerSession(
         if (ext != null) add(TvPlayerAction(
             "Ajustar sozinho", false, false,
             sub = when {
-                autoBusy -> if (paused) "Dê play para eu ouvir os dois áudios" else "Ouvindo os dois áudios…"
+                autoBusy -> if (paused) "Dê play para eu ouvir os dois áudios" else listeningText()
                 autoNote.isNotBlank() -> autoNote
                 else -> "Ouve os dois áudios e acerta a sincronia"
             },
             fixed = true, disabled = extHeld || extPreparing || autoBusy, keepOpen = true,
         ) { if (!extHeld && !extPreparing) autoSync(manual = true) })
+        // Som escolhido que ainda não respondeu. As outras linhas só avisam, porque a lista muda de lugar ao escolher e
+        // o segundo toque cairia noutra linha. Vale só até o som entrar ou falhar, a espera de um pulo depois não trava.
+        fun opening(): Boolean {
+            val s = extSource?.takeIf { extUrl != null && extReadyGeneration != extGeneration } ?: return false
+            toastMsg = "O som de ${extName(s, title)} ainda está abrindo"
+            return true
+        }
+        // O toque travado não fecha o painel.
+        val waiting = ext != null && extReadyGeneration != extGeneration
         fun backToOwn() { val had = ext != null; dropExt(); if (had) saveExt() }
         if (audioGroups.size > 1) audioGroups.forEachIndexed { i, g ->
-            add(TvPlayerAction(audioTrackLabel(g, i), false, ext == null && g.isSelected, header = if (i == 0) "Da fonte atual" else "") {
-                backToOwn(); selectAudio(i)
+            add(TvPlayerAction(audioTrackLabel(g, i), false, ext == null && g.isSelected, header = if (i == 0) "Da fonte atual" else "", keepOpen = waiting) {
+                if (!opening()) { backToOwn(); selectAudio(i) }
             })
-        } else add(TvPlayerAction("Som da própria fonte", false, ext == null, header = "Da fonte atual") { backToOwn() })
-        // Dublado primeiro, o uso comum é imagem legendada com o som dublado de outra.
-        val others = currentSources.filterIndexed { i, _ -> i != currentSourceIdx }
-            .sortedByDescending { langOf(it.label) == "dub" }
-        others.forEachIndexed { i, src ->
-            val why = extBlock(src)
+        } else add(TvPlayerAction("Som da própria fonte", false, ext == null, header = "Da fonte atual", keepOpen = waiting) { if (!opening()) backToOwn() })
+        // Só entram as que servem como som, por addon e com o dublado no alto (extAudioRows).
+        val list = extList()
+        list.rows.forEachIndexed { i, row ->
+            val src = row.src
             val sub = when {
-                why.isNotBlank() -> why
                 extSelected(src) -> if (extHeld || extPreparing) "Carregando o som…" else "Tocando o som desta fonte"
                 src.url in wrongUrls -> "Parece ser outro filme"
                 else -> ""
             }
             add(TvPlayerAction(
-                src.label, true, extSelected(src), addon = src.addon, sub = sub, disabled = why.isNotBlank(), keepOpen = true,
-                header = if (i == 0) "Som de outra fonte (a imagem continua a atual)" else "", stream = src.stream,
+                src.label, true, extSelected(src), addon = src.addon, sub = sub, keepOpen = true,
+                header = extRowHeader(i, row.header), stream = src.stream,
             ) {
-                if (why.isNotBlank()) { toastMsg = why; return@TvPlayerAction }
-                if (extSelected(src)) return@TvPlayerAction
+                if (extSelected(src) || opening()) return@TvPlayerAction
                 audioDelay = 0.0
                 toastMsg = "Carregando o som de ${extName(src, title)}…"
                 setExt(src, sync = true) { ok ->
@@ -2627,8 +2697,29 @@ internal class PlayerSession(
                         autoSync(manual = false)
                     }
                 }
+                // Na TV o foco vai junto com a escolhida, que sobe para o alto. O segundo OK cai nela e não faz nada.
+                if (isTv) audioActions.indexOfFirst { it.isSource && it.active }.takeIf { it >= 0 }?.let { sourcePanelIdx = it }
             })
         }
+        if (list.more > 0) add(TvPlayerAction("Mostrar mais", false, false, sub = "${list.more} versões", keepOpen = true) { extLimit += 30 })
+        if (list.blocked > 0) add(TvPlayerAction(
+            if (list.blocked == 1) "1 fonte não serve como som" else "${list.blocked} fontes não servem como som",
+            false, false, sub = list.summary, disabled = true, keepOpen = true,
+            // Sem nenhuma que sirva, o título geral da função fica nesta linha.
+            header = if (list.rows.isEmpty()) extRowHeader(0, "") else "",
+        ) { toastMsg = list.summary })
+    }
+    private var extLimit by mutableIntStateOf(30)
+    private var extListKey: Array<Any?>? = null
+    private var extListVal: ExtAudioList? = null
+    /** A lista do som de outra fonte só é refeita quando muda a lista de fontes, a fonte do som, o pedido de abertura ou a página. */
+    private fun extList(): ExtAudioList {
+        val key = arrayOf<Any?>(currentSources, currentSourceIdx, extSource, extLimit, episodeVm.debridLabel())
+        val old = extListKey
+        extListVal?.let { v -> if (old != null && old[0] === key[0] && old[2] === key[2] && old[1] == key[1] && old[3] == key[3] && old[4] == key[4]) return v }
+        val v = extAudioRows(currentSources, currentSources.getOrNull(currentSourceIdx)?.url, extSource, extLimit, ::extBlock)
+        extListKey = key; extListVal = v
+        return v
     }
     val speedActions get() = speeds.mapIndexed { i, speed ->
         TvPlayerAction(playbackSpeedText(speed), false, i == speedIdx,
@@ -2763,6 +2854,7 @@ internal class PlayerSession(
             // Na TV o foco abre na versão que toca. As fileiras da barra de filtros ficam acima, e a seta para cima chega nelas.
             if (isTv) sourcePanelIdx = sourceActions.takeWhile { it.chips.isNotEmpty() }.size
         }
+        if (kind == "audio") extLimit = 30
         if (kind == "episodes") selectPanelSeason(curSeason.coerceAtLeast(1))
     }
     val tvChips: List<PlayerChipItem> get() = buildList {

@@ -89,6 +89,10 @@ class MoviesHomeViewModel @Inject constructor(
         const val SORT_RELEASE_TV = "first_air_date.desc"
         // mínimo de votos para "Melhor nota" não trazer obscuridades com 1 voto 10/10
         private const val TOP_RATED_MIN_VOTES = 200
+
+        /** Junta a página nova na fileira. Filme e série de mesmo número no TMDB são cartões diferentes (fileira do tipo all). */
+        fun mergeRowItems(old: List<MovieItem>, page: List<MovieItem>): List<MovieItem> =
+            (old + page).distinctBy { "${it.type}:${it.tmdbId}" }
     }
 
     data class UiState(
@@ -428,9 +432,12 @@ class MoviesHomeViewModel @Inject constructor(
         val row = _uiState.value.addonRows.firstOrNull { it.ref.key == key } ?: return
         if (!row.more || !addonRowsInFlight.add(key)) return
         viewModelScope.launch {
-            val metas = stremio.catalogMetas(row.ref.base, row.ref.type, row.ref.id, row.skip)
+            // Filtro obrigatório com valor certo (o genre=Top de um catálogo) vem do cache do manifest. O None não vai.
+            val extra = prefs.addonMetaFlow.value[row.ref.base]?.catalogs
+                ?.firstOrNull { it.type == row.ref.type && it.id == row.ref.id }?.extra.orEmpty()
+            val metas = stremio.catalogMetas(row.ref.base, row.ref.type, row.ref.id, row.skip, extra = extra)
             val page = com.joabtv.app.data.remote.CatalogPaging.take(metas.orEmpty())
-            val items = resolveAddonMetas(page, row.ref.type == "series")
+            val items = resolveAddonMetas(page, row.ref.type)
             // Segue enquanto o addon mandar título novo, de qualquer tamanho de página. Falha de rede não anda.
             val next = com.joabtv.app.data.remote.CatalogPaging.advance(
                 com.joabtv.app.data.remote.CatalogPaging.Cursor(row.skip, row.seen, row.empty, row.more), metas, page, items.size,
@@ -440,7 +447,7 @@ class MoviesHomeViewModel @Inject constructor(
                 st.copy(addonRows = st.addonRows.map { r ->
                     if (r.ref.key != key) r
                     else r.copy(
-                        items = (r.items + items).distinctBy { it.tmdbId },
+                        items = mergeRowItems(r.items, items),
                         skip = next.skip,
                         more = next.more,
                         seen = next.seen,
@@ -452,8 +459,8 @@ class MoviesHomeViewModel @Inject constructor(
         }
     }
 
-    private suspend fun resolveAddonMetas(metas: List<com.joabtv.app.data.remote.AddonMeta>, series: Boolean): List<MovieItem> =
-        addonMetas.resolve(metas, series)
+    private suspend fun resolveAddonMetas(metas: List<com.joabtv.app.data.remote.AddonMeta>, catalogType: String): List<MovieItem> =
+        addonMetas.resolve(metas, catalogType)
 
     /** Último histórico visto, para refazer a recomendação quando o catálogo JOTV volta. */
     private var lastHistory: List<com.joabtv.app.data.local.entity.MovieHistoryEntity> = emptyList()

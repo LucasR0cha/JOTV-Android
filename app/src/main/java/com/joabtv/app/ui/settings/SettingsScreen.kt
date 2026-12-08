@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Lock
@@ -412,6 +413,21 @@ fun SettingsScreen(
                     sub = if (debridCachedOnly) "Evita fontes sem cache que exigiriam baixar no servidor debrid" else "Permite todas as fontes debrid mesmo sem cache imediato",
                     trailing = { Switch(checked = debridCachedOnly, onCheckedChange = { viewModel.setDebridCachedOnly(it) }, modifier = Modifier.focusProperties { canFocus = false }) },
                     onClick = { viewModel.setDebridCachedOnly(!debridCachedOnly) },
+                )
+                // Cache da sessão do player. Sem escolha salva vale desligado. O espaço é lido ao abrir a tela.
+                val playCacheSaved by viewModel.playCache.collectAsStateWithLifecycle()
+                val playCacheOn = playCacheSaved ?: false
+                val playCacheRoom = remember { com.joabtv.app.ui.common.playCacheBytes(runCatching { ctx.cacheDir.usableSpace }.getOrDefault(-1L)) > 0 }
+                com.joabtv.app.ui.common.SettingsRow(
+                    icon = Icons.Default.Replay,
+                    title = "Voltar no vídeo sem esperar",
+                    sub = when {
+                        !playCacheOn -> "Desligada. Voltar no vídeo baixa o trecho de novo. Ligar grava no aparelho o mesmo tanto que o vídeo baixa"
+                        playCacheRoom -> "Guarda o trecho que já tocou, até 1 GB, e apaga ao sair do player. Voltar no vídeo fica instantâneo"
+                        else -> "Ligada, mas o aparelho tem menos de 1,5 GB livres. Nada é guardado até sobrar espaço"
+                    },
+                    trailing = { Switch(checked = playCacheOn, onCheckedChange = { viewModel.setPlayCache(it) }, modifier = Modifier.focusProperties { canFocus = false }) },
+                    onClick = { viewModel.setPlayCache(!playCacheOn) },
                 )
 
                 SettingsSection("Trackers e Sincronização")

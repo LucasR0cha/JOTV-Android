@@ -17,6 +17,9 @@ class JotvApplication : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        // Sobra do cache do player de um processo que morreu no meio do filme.
+        // A trava do PlayCache é por processo, e o app só tem um. Processo novo no manifesto pede checar o nome aqui.
+        com.joabtv.app.ui.common.PlayCache.clearLeftover(this)
         // Sync de histórico com Nuvio e Stremio. Conta as telas à frente para saber quando o app volta para a
         // frente (puxa) e quando sai dela (manda o que estiver pendente antes de o sistema encerrar o processo).
         val sync = historySync

@@ -1,0 +1,142 @@
+{
+  "about": "Casos comuns das regras catalogRule e metaKind (contrato de 07/12/2026 dos catálogos do BingeCat). O bloco catalogs traz o catálogo do manifest e o resultado esperado na web e no Android (null é recusado, extra vazio é sem extra). O bloco metas traz o item, o tipo do catálogo e o resultado de metaKind. O bloco manifest traz as contas do bingecat-manifest.json.",
+  "catalogs": [
+    {
+      "case": 1, "title": "lista do BingeCat com gênero opcional",
+      "catalog": {"extra":[{"isRequired":false,"name":"genre","options":["Drama","Thriller","Comedy","Adventure","Action","Sci-Fi","Romance","Fantasy","Biography","Crime","History","Horror","War","Animation","Documentary","Musical","Family","Music","Mystery","Sport","TV Movie"],"optionsLimit":1},{"isRequired":false,"name":"skip"}],"id":"aicat_list_217823","name":"Recomendações de IA","pageSize":50,"showInHome":true,"type":"movie"},
+      "web": {"type": "movie", "id": "aicat_list_217823", "name": "Recomendações de IA", "home": true, "extra": {}},
+      "android": {"type": "movie", "id": "aicat_list_217823", "name": "Recomendações de IA", "home": true, "extra": {}}
+    },
+    {
+      "case": 2, "title": "lista aleatória só com skip",
+      "catalog": {"extra":[{"isRequired":false,"name":"skip"}],"id":"aicat_random_public_series","name":"Lista para você","pageSize":50,"showInHome":true,"type":"series"},
+      "web": {"type": "series", "id": "aicat_random_public_series", "name": "Lista para você", "home": true, "extra": {}},
+      "android": {"type": "series", "id": "aicat_random_public_series", "name": "Lista para você", "home": true, "extra": {}}
+    },
+    {
+      "case": 3, "title": "serviço de streaming com gênero obrigatório e padrão None",
+      "catalog": {"extra":[{"default":"None","isRequired":true,"name":"genre","options":["None","Drama","Comedy","Thriller","Action","Crime","Adventure","Romance","Mystery","Sci-Fi","Horror","Fantasy","Family","Biography","History","Animation","Sport","War","Music","Musical","Documentary","Western"],"optionsLimit":1},{"isRequired":false,"name":"skip"}],"id":"aicat_streamservice_15000768","name":"Netflix Movies","pageSize":50,"showInHome":false,"type":"movie"},
+      "web": {"type": "movie", "id": "aicat_streamservice_15000768", "name": "Netflix Movies", "home": false, "extra": {}},
+      "android": {"type": "movie", "id": "aicat_streamservice_15000768", "name": "Netflix Movies", "home": false, "extra": {}}
+    },
+    {
+      "case": 4, "title": "opção única None",
+      "catalog": {"extra":[{"default":"None","isRequired":true,"name":"genre","options":["None"],"optionsLimit":1},{"isRequired":false,"name":"skip"}],"id":"aicat_cs_34429242","name":"Netflix","pageSize":50,"showInHome":false,"type":"movie"},
+      "web": {"type": "movie", "id": "aicat_cs_34429242", "name": "Netflix", "home": false, "extra": {}},
+      "android": {"type": "movie", "id": "aicat_cs_34429242", "name": "Netflix", "home": false, "extra": {}}
+    },
+    {
+      "case": 5, "title": "tipo all",
+      "catalog": {"extra":[{"default":"None","isRequired":true,"name":"genre","options":["None"],"optionsLimit":1},{"isRequired":false,"name":"skip"}],"id":"aicat_cs_34430951","name":"🍥 Airing Now","pageSize":50,"showInHome":false,"type":"all"},
+      "web": {"type": "all", "id": "aicat_cs_34430951", "name": "🍥 Airing Now", "home": false, "extra": {}},
+      "android": {"type": "all", "id": "aicat_cs_34430951", "name": "🍥 Airing Now", "home": false, "extra": {}}
+    },
+    {
+      "case": 6, "title": "anime com gênero obrigatório (web aceita, Android recusa)",
+      "catalog": {"extra":[{"default":"None","isRequired":true,"name":"genre","options":["None","Action","Award Winning","CGDCT","Comedy","Drama","Educational","Fantasy","Gag Humor","Historical","Kids","Mahou Shoujo","Mecha","Military","Music","Parody","Performing Arts","Romance","School","Sci-Fi","Shounen","Slice of Life","Space","Sports","Super Power","Supernatural","Urban Fantasy","Workplace"],"optionsLimit":1},{"isRequired":false,"name":"skip"}],"id":"aicat_external_256832","name":"🍥 By Studio (Anime)","pageSize":50,"showInHome":false,"type":"anime"},
+      "web": {"type": "anime", "id": "aicat_external_256832", "name": "🍥 By Studio (Anime)", "home": false, "extra": {}},
+      "android": null
+    },
+    {
+      "case": 7, "title": "busca de filme",
+      "catalog": {"extra":[{"isRequired":true,"name":"search"},{"isRequired":false,"name":"skip"}],"id":"aicat_search_dummy_movie","isSearch":true,"name":"AI-Assisted Search","pageSize":50,"type":"movie"},
+      "web": null,
+      "android": null
+    },
+    {
+      "case": 7, "title": "busca do tipo all",
+      "catalog": {"extra":[{"isRequired":true,"name":"search"},{"isRequired":false,"name":"skip"}],"id":"aicat_search_dummy_all","isSearch":true,"name":"Exact Search","pageSize":50,"type":"all"},
+      "web": null,
+      "android": null
+    },
+    {
+      "case": 8, "title": "padrão de verdade",
+      "catalog": {"type": "movie", "id": "top_only", "name": "Top", "extra": [{"name": "genre", "isRequired": true, "default": "Top", "options": ["Top", "Ação"]}, {"name": "skip"}]},
+      "web": {"type": "movie", "id": "top_only", "name": "Top", "home": true, "extra": {"genre": "Top"}},
+      "android": {"type": "movie", "id": "top_only", "name": "Top", "home": true, "extra": {"genre": "Top"}}
+    },
+    {
+      "case": 9, "title": "opção única sem padrão",
+      "catalog": {"type": "movie", "id": "top_only", "name": "Top", "extra": [{"name": "genre", "isRequired": true, "options": ["Top"]}, {"name": "skip"}]},
+      "web": {"type": "movie", "id": "top_only", "name": "Top", "home": true, "extra": {"genre": "Top"}},
+      "android": {"type": "movie", "id": "top_only", "name": "Top", "home": true, "extra": {"genre": "Top"}}
+    },
+    {
+      "case": 10, "title": "None escrito de outro jeito",
+      "catalog": {"type": "movie", "id": "top_none", "name": "Top sem filtro", "extra": [{"name": "genre", "isRequired": true, "default": " none ", "options": ["Top", "Ação"]}]},
+      "web": {"type": "movie", "id": "top_none", "name": "Top sem filtro", "home": true, "extra": {}},
+      "android": {"type": "movie", "id": "top_none", "name": "Top sem filtro", "home": true, "extra": {}}
+    },
+    {
+      "case": 11, "title": "molde do tmdb-addon, gênero obrigatório sem padrão e com três opções",
+      "catalog": {"type": "movie", "id": "tmdb.year", "name": "Por ano", "extra": [{"name": "genre", "isRequired": true, "options": ["2026", "2025", "2024"]}, {"name": "skip"}]},
+      "web": null,
+      "android": null
+    },
+    {
+      "case": 12, "title": "gênero obrigatório sem padrão e sem opções",
+      "catalog": {"type": "movie", "id": "genre_required", "name": "Gênero", "extra": [{"name": "genre", "isRequired": true}, {"name": "skip"}]},
+      "web": null,
+      "android": null
+    },
+    {
+      "case": 13, "title": "formato antigo sem entrada em extra",
+      "catalog": {"type": "series", "id": "old_required", "name": "Antigo", "extraRequired": ["genre"]},
+      "web": null,
+      "android": null
+    },
+    {
+      "case": 13, "title": "formato antigo com a entrada de padrão None",
+      "catalog": {"type": "series", "id": "old_none", "name": "Antigo com padrão", "extraRequired": ["genre"], "extra": [{"name": "genre", "default": "None"}]},
+      "web": {"type": "series", "id": "old_none", "name": "Antigo com padrão", "home": true, "extra": {}},
+      "android": {"type": "series", "id": "old_none", "name": "Antigo com padrão", "home": true, "extra": {}}
+    },
+    {
+      "case": 14, "title": "isRequired em texto sim",
+      "catalog": {"type": "movie", "id": "texto_sim", "name": "Texto sim", "extra": [{"name": "genre", "isRequired": "sim"}, {"name": "skip"}]},
+      "web": {"type": "movie", "id": "texto_sim", "name": "Texto sim", "home": true, "extra": {}},
+      "android": {"type": "movie", "id": "texto_sim", "name": "Texto sim", "home": true, "extra": {}}
+    },
+    {
+      "case": 14, "title": "isRequired em texto true",
+      "catalog": {"type": "movie", "id": "texto_true", "name": "Texto true", "extra": [{"name": "genre", "isRequired": "true"}, {"name": "skip"}]},
+      "web": {"type": "movie", "id": "texto_true", "name": "Texto true", "home": true, "extra": {}},
+      "android": {"type": "movie", "id": "texto_true", "name": "Texto true", "home": true, "extra": {}}
+    },
+    {
+      "case": 0, "title": "tipo fora da lista recusa",
+      "catalog": {"type": "channel", "id": "canais", "name": "Canais"},
+      "web": null,
+      "android": null
+    },
+    {
+      "case": 0, "title": "nome vazio vira o id",
+      "catalog": {"type": "series", "id": "sem_nome", "name": ""},
+      "web": {"type": "series", "id": "sem_nome", "name": "sem_nome", "home": true, "extra": {}},
+      "android": {"type": "series", "id": "sem_nome", "name": "sem_nome", "home": true, "extra": {}}
+    }
+  ],
+  "metas": [
+    {"case": 16, "catalogType": "all", "meta": {"id": "tt0111161", "type": "movie"}, "kind": "movie"},
+    {"case": 16, "catalogType": "all", "meta": {"id": "tt0903747", "type": "series"}, "kind": "series"},
+    {"case": 17, "catalogType": "all", "meta": {"id": "tt0388629"}, "kind": "find"},
+    {"case": 17, "catalogType": "all", "meta": {"id": "tvdb:81189"}, "kind": "find"},
+    {"case": 18, "catalogType": "all", "meta": {"id": "tmdb:73361"}, "kind": "drop"},
+    {"case": 18, "catalogType": "all", "meta": {"id": "tmdb:series:73361"}, "kind": "series"},
+    {"case": 18, "catalogType": "all", "meta": {"id": "tmdb:tv:73361"}, "kind": "series"},
+    {"case": 18, "catalogType": "all", "meta": {"id": "tmdb:movie:73361"}, "kind": "movie"},
+    {"case": 19, "catalogType": "movie", "meta": {"id": "tt0388629"}, "kind": "movie"},
+    {"case": 19, "catalogType": "series", "meta": {"id": "tt0388629"}, "kind": "series"},
+    {"case": 19, "catalogType": "anime.movie", "meta": {"id": "kitsu:856"}, "kind": "movie"},
+    {"case": 19, "catalogType": "anime", "meta": {"id": "kitsu:856"}, "kind": "series"},
+    {"case": 20, "catalogType": "all", "meta": {"id": "kitsu:856"}, "kind": "drop"},
+    {"case": 20, "catalogType": "all", "meta": {"id": "kitsu:856", "imdb_id": "tt0388629"}, "kind": "find"},
+    {"case": 20, "catalogType": "all", "meta": {"id": "mal:21"}, "kind": "drop"}
+  ],
+  "manifest": {
+    "file": "bingecat-manifest.json",
+    "total": 431,
+    "web": {"accepted": 428, "movie": 228, "series": 176, "all": 22, "anime": 2, "home": 6, "withExtra": 0},
+    "android": {"accepted": 426, "movie": 228, "series": 176, "all": 22, "anime": 0, "home": 6, "withExtra": 0}
+  }
+}

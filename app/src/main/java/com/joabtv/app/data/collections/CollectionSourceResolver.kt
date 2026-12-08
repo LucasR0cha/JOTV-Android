@@ -5,6 +5,7 @@ import com.joabtv.app.data.remote.AddonCatalogOption
 import com.joabtv.app.data.remote.AddonLinks
 import com.joabtv.app.data.remote.AddonMetaResolver
 import com.joabtv.app.data.remote.CatalogPaging
+import com.joabtv.app.data.remote.PickAddon
 import com.joabtv.app.data.remote.StremioAddonService
 import com.joabtv.app.data.remote.TmdbApiService
 import com.joabtv.app.data.remote.dto.toMovieItem
@@ -67,12 +68,16 @@ class CollectionSourceResolver @Inject constructor(
     }
 
     private suspend fun loadAddon(s: CollectionSource, skip: Int, paging: CatalogPaging.Cursor): Page {
-        val base = addonBase(s.addonId.orEmpty())
+        val base = addonBase(s)
             ?: return Page(emptyList(), null, "Instale e ligue o addon ${s.addonId} para ver esta fonte")
-        val metas = stremio.catalogMetas(base, s.type.orEmpty(), s.catalogId.orEmpty(), skip, s.genre)
+        val type = s.type.orEmpty()
+        val id = s.catalogId.orEmpty()
+        // O gênero da pasta vale primeiro. Sem ele, o filtro obrigatório do catálogo pela regra do manifest (o None não vai).
+        val extra = prefs.addonMetaFlow.value[base]?.catalogs?.firstOrNull { it.type == type && it.id == id }?.extra.orEmpty()
+        val metas = stremio.catalogMetas(base, type, id, skip, s.genre, extra)
             ?: return Page(emptyList(), null, "O addon não respondeu")
         val page = CatalogPaging.take(metas)
-        val items = addonMetas.resolve(page, s.type == "series")
+        val items = addonMetas.resolve(page, type)
         // Segue enquanto o addon mandar título novo, de qualquer tamanho de página (vários mandam 20 ou 30).
         val next = CatalogPaging.advance(paging.copy(skip = skip), metas, page, items.size)
         return Page(items, next.skip.takeIf { next.more }, paging = next)
@@ -83,7 +88,7 @@ class CollectionSourceResolver @Inject constructor(
      * sabe (cache antigo sem id, catálogo que exige gênero), o manifest inteiro. Null quando não acha.
      */
     suspend fun catalogName(s: CollectionSource): String? {
-        val base = addonBase(s.addonId.orEmpty()) ?: return null
+        val base = addonBase(s) ?: return null
         val type = s.type.orEmpty()
         val id = s.catalogId.orEmpty()
         prefs.addonMetaFlow.value[base]?.catalogs?.firstOrNull { it.id == id && it.type == type }?.let { return it.name }
@@ -91,19 +96,33 @@ class CollectionSourceResolver @Inject constructor(
         return stremio.catalogName(url, type, id)
     }
 
-    /** Base do addon instalado e ligado com esse id de manifest (é o que o JSON do Nuvio guarda). */
-    private suspend fun addonBase(addonId: String): String? {
+    /**
+     * Base do addon da fonte, pela escolha do [AddonLinks.pickAddon]. O de mesmo id de manifest (é o que o JSON do Nuvio
+     * guarda) ganha. Sem ele, o mesmo addon com outro token que tenha o catálogo. Lê o manifest só do addon ligado que
+     * ainda não tem cache e pode servir (sem id conhecido, ou com o id parecido).
+     */
+    private suspend fun addonBase(s: CollectionSource): String? {
+        val addonId = s.addonId.orEmpty()
         if (addonId.isBlank()) return null
         val installed = prefs.addons.value.filter { it.enabled }
-        installed.firstOrNull { it.id == addonId }?.let { return AddonLinks.baseOf(it.url) }
-        val meta = prefs.addonMetaFlow.value
-        installed.firstOrNull { meta[AddonLinks.baseOf(it.url)]?.id == addonId }?.let { return AddonLinks.baseOf(it.url) }
-        // Cache antigo, sem o id. Ler o manifest grava o id para a próxima vez.
-        for (e in installed) {
-            val base = AddonLinks.baseOf(e.url)
-            if (prefs.addonMetaFlow.value[base]?.id.isNullOrBlank() && stremio.getManifest(e.url)?.id == addonId) return base
+        fun list(): List<PickAddon> {
+            val meta = prefs.addonMetaFlow.value
+            return installed.map { e ->
+                val base = AddonLinks.baseOf(e.url)
+                PickAddon(base, e.id.ifBlank { meta[base]?.id.orEmpty() }, meta[base]?.catalogs)
+            }
         }
-        return null
+        fun pick(l: List<PickAddon>) = AddonLinks.pickAddon(addonId, s.type.orEmpty(), s.catalogId.orEmpty(), l)
+        val known = list()
+        // O de mesmo id já conhecido abre sem ler nada.
+        if (known.any { it.manifestId == addonId }) return pick(known)
+        // Cache antigo ou ausente. Ler o manifest grava o id e os catálogos para a próxima vez.
+        val toRead = installed.zip(known).filter { (_, p) ->
+            p.manifestId.isBlank() || (p.catalogs == null && AddonLinks.sameAddonOtherToken(addonId, p.manifestId))
+        }
+        if (toRead.isEmpty()) return pick(known)
+        toRead.forEach { (e, _) -> stremio.getManifest(e.url) }
+        return pick(list())
     }
 
     private suspend fun loadTmdb(s: CollectionSource, page: Int): Page {

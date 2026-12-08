@@ -212,6 +212,11 @@ class SettingsViewModel @Inject constructor(
     val debridCachedOnly: StateFlow<Boolean> = _debridCachedOnly.asStateFlow()
     fun setDebridCachedOnly(v: Boolean) { platformPrefs.debridCachedOnly = v; _debridCachedOnly.value = v }
 
+    // Voltar no vídeo sem esperar. Nulo enquanto ninguém mexeu, e a tela resolve pelo modo dela.
+    private val _playCache = MutableStateFlow(platformPrefs.playCache)
+    val playCache: StateFlow<Boolean?> = _playCache.asStateFlow()
+    fun setPlayCache(v: Boolean) { platformPrefs.playCache = v; _playCache.value = v }
+
     // Trackers e sincronização de reprodução
     val trackerStatus = trackers.status
     fun trackerClientId(provider: com.joabtv.app.data.remote.TrackerProvider) = trackers.clientId(provider)

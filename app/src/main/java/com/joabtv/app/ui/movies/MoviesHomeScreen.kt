@@ -804,7 +804,8 @@ private fun SectionRow(
             contentPadding = PaddingValues(horizontal = pad),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            items(items, key = { it.tmdbId }) { item ->
+            // Tipo na chave, porque a fileira all pode ter filme e série com o mesmo número do TMDB.
+            items(items, key = { "${it.type}:${it.tmdbId}" }) { item ->
                 val remain = remainingMap?.get(item.tmdbId)
                 // Sem arte paisagem o cartão fica como pôster.
                 val wide = catalog && look.landscape && item.backdropUrl.isNotBlank()

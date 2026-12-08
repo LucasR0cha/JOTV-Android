@@ -6,7 +6,9 @@ import com.joabtv.app.data.local.PosterLookPrefs
 import com.joabtv.app.data.local.ProfileCategory
 import com.joabtv.app.data.poster.PosterLook
 import com.joabtv.app.data.poster.PosterTemplate
+import com.joabtv.app.data.remote.AddonCatalog
 import com.joabtv.app.data.remote.AddonLinks
+import com.joabtv.app.data.remote.AddonManifest
 import com.joabtv.app.data.remote.StremioAddonService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,7 +31,7 @@ import javax.inject.Singleton
 /**
  * Início, modelo de pôster e estilo do cartão que vêm da conta Nuvio (o BingeCat grava lá). Só lê da conta.
  * A importação chama [importHome] e [importPosters] e aplica sempre. Com o Manter igual ligado, [homeShown] confere
- * coleções, Início e ajustes do perfil uns 6 segundos depois de a Início aparecer (uma vez por abertura e por perfil,
+ * coleções, manifests, Início e ajustes do perfil uns 6 segundos depois de a Início aparecer (uma vez por abertura e por perfil,
  * e de novo só depois de 30 minutos), sem refazer a tela que a pessoa está vendo.
  */
 @Singleton
@@ -44,6 +46,8 @@ class NuvioLookSync @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     /** Id do manifest por URL, para não ler o mesmo manifest a cada conferência. */
     private val manifestIds = ConcurrentHashMap<String, String>()
+    /** Hora da última leitura de cada manifest, ao lado do [manifestIds]. */
+    private val reads = ManifestReads()
     private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 2)
     /** Aviso curto quando o sync automático mudou alguma coisa. */
     val notices: SharedFlow<String> = _notices
@@ -60,6 +64,9 @@ class NuvioLookSync @Inject constructor(
      * avisar a tela.
      */
     suspend fun importHome(profile: NuvioProfile, target: String, force: Boolean = true, live: Boolean = true): PartRecord? {
+        // Sincronizar agora e a importação releem todos os manifests ligados, para a lista criada há pouco entrar na hora.
+        // Quem falhou aqui não conta na parte Início.
+        if (force) refreshManifests(target, all = true)
         val settings = nuvio.homeSettings(profile).getOrThrow() ?: return if (force) PartRecord(ok = true) else null
         val hash = NuvioHome.hash(settings.toString())
         val prev = prefs.importLogOf(target)[Account.NUVIO]?.part(ImportPart.HOME)
@@ -71,7 +78,9 @@ class NuvioLookSync @Inject constructor(
         // Catálogo que a conta lista e o JOTV ainda não registrou (o addon ganhou fileira depois de instalado).
         val miss = NuvioHome.missingBases(prefs.homeLayoutOf(target, fresh = !live), s, ids)
         val failedAgain = if (miss.isEmpty()) 0 else registerAgain(target, miss)
-        val r = NuvioHome.apply(prefs.homeLayoutOf(target, fresh = !live), s, ids)
+        // Catálogo fora da Início (showInHome falso) que a conta liga entra registrado e o apply liga e ordena.
+        val layout = NuvioHome.registerMissing(prefs.homeLayoutOf(target, fresh = !live), s, ids, prefs.addonMetaOf(target))
+        val r = NuvioHome.apply(layout, s, ids)
         prefs.saveHomeLayoutOf(r.layout, target, live)
         // As sugestões do JOTV saem só na primeira vez neste perfil. Quem religou em Fileiras não perde de novo.
         val kids = prefs.profiles.value.firstOrNull { it.id == target }?.kids == true
@@ -124,8 +133,7 @@ class NuvioLookSync @Inject constructor(
         var failed = 0
         for (e in prefs.addonEntriesOf(target)) {
             val id = e.id.ifBlank { manifestIds[e.url] }
-                ?: stremio.getManifest(e.url)?.let { m ->
-                    prefs.cacheManifest(e.url, m.name, m.catalogs, m.id, target)
+                ?: ManifestReads.load(e.url, target, stremio::getManifest, prefs::cacheManifest)?.let { m ->
                     m.id.also { manifestIds[e.url] = it }
                 }
             if (id == null) failed++
@@ -134,19 +142,37 @@ class NuvioLookSync @Inject constructor(
         return out to failed
     }
 
-    /** Relê o manifest dos addons de [bases] (3 por vez) e registra os catálogos novos. Devolve quantos falharam. */
-    private suspend fun registerAgain(target: String, bases: Set<String>): Int = coroutineScope {
-        val gate = Semaphore(3)
-        prefs.addonEntriesOf(target).filter { AddonLinks.baseOf(it.url) in bases }.map { e ->
-            async {
-                gate.withPermit {
-                    val m = stremio.getManifest(e.url) ?: return@withPermit 1
-                    prefs.cacheManifest(e.url, m.name, m.catalogs, m.id, target)
-                    manifestIds[e.url] = m.id
-                    0
-                }
-            }
-        }.awaitAll().sum()
+    /**
+     * Relê o manifest dos addons de [bases] (3 por vez) e registra os catálogos novos. Pula a URL lida há menos de 10
+     * minutos. Devolve quantos falharam.
+     */
+    private suspend fun registerAgain(target: String, bases: Set<String>): Int =
+        reads.run(target, prefs.addonEntriesOf(target).filter { AddonLinks.baseOf(it.url) in bases }.map { it.url }, all = false, limit = Int.MAX_VALUE) { url ->
+            readManifest(url, target)
+        }
+
+    /**
+     * Relê o manifest dos addons ligados do perfil, para o catálogo novo (a lista criada no BingeCat) entrar. Sem [all]
+     * lê os 40 primeiros e pula o que foi lido há menos de 10 minutos. Com [all] lê todos. Devolve se a Início do perfil
+     * ganhou fileira de addon e quantos manifests não responderam. A mudança se mede pelo layout, porque o getManifest já
+     * grava o cache do perfil ativo sozinho.
+     */
+    suspend fun refreshManifests(target: String, all: Boolean): Pair<Boolean, Int> {
+        val before = addonRowKeys(target)
+        val urls = prefs.addonEntriesOf(target).filter { it.enabled }.map { it.url }
+        val failed = reads.run(target, urls, all) { url -> readManifest(url, target) }
+        val gained = !before.containsAll(addonRowKeys(target))
+        if (gained) pendingReload = true
+        return gained to failed
+    }
+
+    private fun addonRowKeys(target: String): Set<String> =
+        prefs.homeLayoutOf(target, fresh = true).mapNotNullTo(HashSet()) { r -> r.key.takeIf { r.ref != null } }
+
+    private suspend fun readManifest(url: String, target: String): Boolean {
+        val m = ManifestReads.load(url, target, stremio::getManifest, prefs::cacheManifest) ?: return false
+        manifestIds[url] = m.id
+        return true
     }
 
     /**
@@ -177,7 +203,10 @@ class NuvioLookSync @Inject constructor(
         }
     }
 
-    /** Coleções, Início e ajustes do perfil, nessa ordem. Cada parte só entra no registro quando deu certo. */
+    /**
+     * Coleções, manifests, Início e ajustes do perfil, nessa ordem. Cada parte só entra no registro quando deu certo. A
+     * leitura dos manifests não entra no registro, e o que falhou nela roda de novo na próxima conferência.
+     */
     private suspend fun autoRun(target: String): Boolean {
         val email = nuvio.session.value?.email ?: return false
         val pick = prefs.importLogOf(target).pick ?: return false
@@ -187,6 +216,7 @@ class NuvioLookSync @Inject constructor(
         fun record(p: ImportPart, r: PartRecord) = prefs.recordImport(Account.NUVIO.key, p.key, r, email, pick.name, profileId = target)
         var changed = false
         syncCollections(np, target)?.let { (r, moved) -> record(ImportPart.COLLECTIONS, r); if (moved) changed = true }
+        if (refreshManifests(target, all = false).first) changed = true
         importHome(np, target, force = false, live = false)?.let { record(ImportPart.HOME, it); if (it.n > 0) changed = true }
         importPosters(np, target, force = false, live = false)?.let { record(ImportPart.POSTERS, it); changed = true }
         return changed
@@ -195,5 +225,37 @@ class NuvioLookSync @Inject constructor(
     companion object {
         /** Ids das coleções de um collections_json, separados por vírgula. Vazio quando o JSON não abre. */
         fun idsOf(json: String): String = CollectionsJson.parse(json).getOrNull().orEmpty().joinToString(",") { it.id }
+    }
+}
+
+/**
+ * Leitura dos manifests na conferência da conta. Três pedidos ao mesmo tempo. Sem `all` lê só os [limit] primeiros (na
+ * ordem de prioridade) e pula a URL lida há menos de 10 minutos. Com `all` lê todos. Só a leitura que deu certo marca a
+ * hora, então o addon fora do ar é pedido de novo na próxima vez. Sem Android, para o teste da JVM.
+ */
+class ManifestReads(private val now: () -> Long = System::currentTimeMillis) {
+    private val readAt = ConcurrentHashMap<String, Long>()
+
+    private fun fresh(url: String): Boolean = readAt[url]?.let { now() - it < WINDOW } == true
+
+    /** Devolve quantos não responderam. A hora vale por perfil e URL, porque pular a URL é não gravar o cache do perfil. */
+    suspend fun run(target: String, urls: List<String>, all: Boolean, limit: Int = AUTO_MAX, read: suspend (String) -> Boolean): Int = coroutineScope {
+        val gate = Semaphore(3)
+        val pick = if (all) urls else urls.take(limit).filterNot { fresh("$target|$it") }
+        pick.map { url ->
+            async { gate.withPermit { if (read(url)) { readAt["$target|$url"] = now(); 0 } else 1 } }
+        }.awaitAll().sum()
+    }
+
+    companion object {
+        /** Lê o manifest sem gravar no cache do perfil ativo e grava só no cache de [target]. */
+        suspend fun load(
+            url: String, target: String,
+            fetch: suspend (String, Boolean) -> AddonManifest?,
+            save: (String, String, List<AddonCatalog>, String, String) -> Unit,
+        ): AddonManifest? = fetch(url, false)?.also { save(url, it.name, it.catalogs, it.id, target) }
+
+        const val AUTO_MAX = 40
+        const val WINDOW = 10 * 60_000L
     }
 }

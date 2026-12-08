@@ -124,7 +124,9 @@ class HomeCustomizeViewModel @Inject constructor(
     private val focusNew = prefs.homeFocusNew.also { prefs.homeFocusNew = false }
 
     val state: StateFlow<UiState> = combine(
-        combine(prefs.homeLayoutFlow, prefs.catalogOnFlow, prefs.heroSourceFlow, prefs.addons, local, ::Inputs),
+        combine(combine(prefs.homeLayoutFlow, prefs.addonMetaFlow, ::Pair), prefs.catalogOnFlow, prefs.heroSourceFlow, prefs.addons, local) { lm, c, h, a, l ->
+            Inputs(lm.first, lm.second, c, h, a, l)
+        },
         nuvio.session, prefs.importLogFlow,
     ) { i, session, log ->
         build(i).copy(
@@ -137,7 +139,8 @@ class HomeCustomizeViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.Eagerly, UiState())
 
     private class Inputs(
-        val layout: List<HomeRowPref>, val catalogOn: Boolean, val hero: String, val addons: List<AddonEntry>, val local: Local,
+        val layout: List<HomeRowPref>, val meta: Map<String, com.joabtv.app.data.local.CachedAddon>,
+        val catalogOn: Boolean, val hero: String, val addons: List<AddonEntry>, val local: Local,
     )
 
     init {
@@ -181,7 +184,7 @@ class HomeCustomizeViewModel @Inject constructor(
                     else -> "Coleção, " + com.joabtv.app.ui.collections.countOf(col.folders.size, "pasta", "pastas")
                 }
                 r.key == SystemRow.GENRES.key -> "Sempre por último"
-                ref != null -> ref.addon.ifBlank { "Addon" } + ", " + if (ref.type == "series") "séries" else "filmes"
+                ref != null -> ref.addon.ifBlank { "Addon" } + ", " + rowTypeWord(ref.type)
                 sys?.catalog == true -> "Sugestões do JOTV"
                 else -> "Seu progresso"
             }
@@ -203,11 +206,15 @@ class HomeCustomizeViewModel @Inject constructor(
         val heroRows = rows.filter { it.canHero && layout.any { l -> l.key == it.key } }
         val heroOptions = listOf(HeroOption("", "Automático")) + heroRows.map { HeroOption(it.key, it.title, if (it.pref.ref != null) it.addonName else "") }
         val hero = i.hero.takeIf { h -> h.isBlank() || heroRows.any { it.key == h } }.orEmpty()
+        // O total vem do cache do manifest, para o addon só com catálogos fora da Início ganhar a caixa também.
+        val counts = HomeLayout.rowCounts(layout, i.meta)
         val boxes = i.addons.mapNotNull { a ->
             val base = AddonLinks.baseOf(a.url)
-            val mine = layout.filter { it.ref?.base == base }
-            if (mine.isEmpty()) null
-            else AddonBox(a.url, mine.first().ref?.addon?.ifBlank { null } ?: AddonLinks.hostOf(a.url), mine.count { it.enabled }, mine.size, a.enabled)
+            val (on, all) = counts[base] ?: return@mapNotNull null
+            if (all == 0) return@mapNotNull null
+            val name = layout.firstOrNull { it.ref?.base == base }?.ref?.addon?.ifBlank { null }
+                ?: i.meta[base]?.name?.ifBlank { null } ?: AddonLinks.hostOf(a.url)
+            AddonBox(a.url, name, on, all, a.enabled)
         }
         return UiState(
             rows = rows,

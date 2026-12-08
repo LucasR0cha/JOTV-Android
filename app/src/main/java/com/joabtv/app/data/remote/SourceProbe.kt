@@ -201,12 +201,16 @@ data class SourceFacts(
     val wrongTitle: Boolean = false,
     /** Torrent no debrid. 2 = o serviço tem pronto (toca por link direto), 0 = não se sabe ou não tem. */
     val debrid: Int = 0,
-    /** Tipo que o addon deu à fonte (StremioStream.kind). "usenet" marca a Usenet que passa pelo debrid. */
+    /** Tipo que o addon deu à fonte (StremioStream.kind). "usenet" diz o que a fonte é (nzbUrl ou o texto), não por onde toca. */
     val kind: String = "",
     /** Posição do addon em Gerenciar addons (StremioStream.addonRank). */
     val addonRank: Int = 0,
     /** Os addons de cima já responderam (StremioStream.addonSettled). */
     val addonSettled: Boolean = true,
+    /** O app manda um NZB ao debrid para tocar (StremioStream.nzbUrl). */
+    val nzb: Boolean = false,
+    /** Nome que o addon deu à fonte (StremioStream.name), onde fica a sigla do debrid. Sem ele vale o texto todo. */
+    val name: String = label,
 ) {
     val dead get() = probe?.ok == false
     /** Resolução real quando o teste achou, senão a do nome. */
@@ -216,16 +220,21 @@ data class SourceFacts(
     val p2p get() = TorrentMagnet.isMagnet(url) && debrid < 2
     /** Usenet direto no provedor da pessoa, pelo motor NNTP do app (UsenetSources). */
     val nntp get() = url.startsWith(NNTP_PREFIX)
+    /** O que a fonte é, para o filtro Usenet. Pode vir só do texto e não muda por onde ela toca. */
     val isUsenet get() = nntp || kind == "usenet" || USENET_TEXT.containsMatchIn(label) || USENET_URL.containsMatchIn(url)
-    /** NZB que vai ao debrid (link nzb do addon, AIOStreams com TorBox). Indexador contra debrid bloqueia a conta por isso. */
-    val debridUsenet get() = isUsenet && !nntp
+    /**
+     * Usenet que passa pelo debrid. É o NZB que o app manda ao TorBox ou a fonte Usenet que o addon marca com a sigla do debrid
+     * ([TB⚡] do AIOStreams). Indexador contra debrid bloqueia a conta por isso. Easynews direto não leva sigla de debrid e
+     * conta como link pronto. A sigla só vale no nome da fonte. Mesma regra do debridUsenet da web (sources.js).
+     */
+    val debridUsenet get() = !nntp && (nzb || USENET_URL.containsMatchIn(url) || isUsenet && com.joabtv.app.data.debrid.DebridLinks.tagged(name))
 }
 
 private const val NNTP_PREFIX = "nntp://nzb/"
 
 // Fora da classe para compilar uma vez só. O filtro Usenet lê isto de toda fonte.
 private val USENET_TEXT = Regex("""\busenet\b|\beasynews\b|\bnzb\b""", RegexOption.IGNORE_CASE)
-private val USENET_URL = Regex("""^nzb:|^usenet:|\.nzb(\?|$)""", RegexOption.IGNORE_CASE)
+private val USENET_URL = NZB_LINK
 
 /** Ordena as fontes elegíveis sem consultar a rede ou abrir arquivos no debrid. */
 fun bestIndex(
@@ -261,7 +270,7 @@ fun bestIndex(
     // A troca põe o addon da fonte que caiu em failedAddons, e o addon da NNTP é o indexador. Indexador NNTP ali é falha NNTP.
     val afterNntp = list.any { it.nntp && it.addon in failedAddons }
     // NNTP toca direto do provedor, pronta como torrent que o debrid já tem.
-    fun speed(s: SourceFacts) = if (s.nntp || s.debrid >= 2 || (s.probe != null && s.probe.ms <= 2500)) 0 else if (s.p2p || s.isUsenet) 2 else 1
+    fun speed(s: SourceFacts) = if (s.nntp || s.debrid >= 2 || (s.probe != null && s.probe.ms <= 2500)) 0 else if (s.p2p || s.debridUsenet) 2 else 1
     val byKey = compareBy<SourceFacts>(
         // Falhou NNTP, outra NNTP (outro indexador ou release) vem antes de qualquer outra.
         { if (afterNntp && !it.nntp) 1 else 0 },
@@ -287,7 +296,7 @@ fun bestIndex(
         !s.dead && !s.wrongTitle && allow(i) &&
             // Depois de falha NNTP o NZB não vai ao debrid. Com o motor ativo, a escolha antecipada espera o indexador responder.
             !(s.debridUsenet && (afterNntp || (early && nntpActive))) &&
-            (!early || (qualityScore(s) == 0 && audioScore(s) == 0 && (s.nntp || !s.p2p && !s.isUsenet || s.debrid >= 2) &&
+            (!early || (qualityScore(s) == 0 && audioScore(s) == 0 && (s.nntp || !s.p2p && !s.debridUsenet || s.debrid >= 2) &&
                 (!byAddon || s.addonSettled)))
     }.minWithOrNull { i, j -> byKey.compare(list[i], list[j]) } ?: -1
 }

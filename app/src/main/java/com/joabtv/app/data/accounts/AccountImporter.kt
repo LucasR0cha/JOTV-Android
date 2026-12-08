@@ -57,12 +57,15 @@ class AccountImporter @Inject constructor(
             val url = stremio.normalizeManifestUrl(a.url)
             when {
                 !a.canUse || url.isBlank() -> skipped++
-                prefs.addonIndex(url, profileId = profile) >= 0 -> skipped++
+                prefs.addonIndex(url, profileId = profile) >= 0 -> {
+                    // Já instalado. Relê o manifest para a lista nova do addon entrar no perfil de destino, e conta como pulado.
+                    ManifestReads.load(url, profile, stremio::getManifest, prefs::cacheManifest)
+                    skipped++
+                }
                 else -> {
                     // Lê o manifest antes, que é o que guarda os catálogos para a Início do perfil de destino.
-                    val m = stremio.getManifest(url)
+                    val m = ManifestReads.load(url, profile, stremio::getManifest, prefs::cacheManifest)
                     if (m == null) failed++ else {
-                        prefs.cacheManifest(url, m.name, m.catalogs, m.id, profile)
                         prefs.installAddon(url, m.id, profile)
                         added++
                     }

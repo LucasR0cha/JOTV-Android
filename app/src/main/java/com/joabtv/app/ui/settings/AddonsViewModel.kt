@@ -59,11 +59,11 @@ class AddonsViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            prefs.homeLayoutFlow.collect { l ->
+            // O total vem do cache do manifest, que conta também os catálogos fora da Início.
+            kotlinx.coroutines.flow.combine(prefs.homeLayoutFlow, prefs.addonMetaFlow, ::Pair).collect { (l, meta) ->
                 _uiState.update {
                     it.copy(
-                        rowCounts = l.filter { r -> r.ref != null }.groupBy { r -> r.ref!!.base }
-                            .mapValues { (_, rows) -> RowCount(rows.count { r -> r.enabled }, rows.size) },
+                        rowCounts = com.joabtv.app.data.local.HomeLayout.rowCounts(l, meta).mapValues { (_, n) -> RowCount(n.first, n.second) },
                         jotvRowsOn = l.count { r -> r.enabled && r.system?.catalog == true },
                     )
                 }

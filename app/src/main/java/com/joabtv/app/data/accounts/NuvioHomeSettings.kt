@@ -59,13 +59,49 @@ object NuvioHome {
     /** Nome padrão com o tipo, quando a Nuvio pede ("Top - Filmes"). Hífen comum, nunca travessão. */
     private fun withType(r: HomeRowPref): String {
         val ref = r.ref ?: return ""
-        val type = when (ref.type) { "movie" -> "Filmes"; "series" -> "Séries"; else -> return "" }
+        val type = when (ref.type) { "movie" -> "Filmes"; "series" -> "Séries"; "all" -> "Filmes e séries"; else -> return "" }
         return "${ref.name} - $type"
     }
 
     /**
+     * Registra, escondido, o catálogo que a conta lista e o JOTV ainda não tem como fileira, quando ele está no cache do
+     * manifest do addon de mesmo id ([cache] por base). O [apply] liga e ordena depois. Catálogo de busca nunca está no
+     * cache, então continua sem par. Kotlin puro.
+     */
+    fun registerMissing(
+        layout: List<HomeRowPref>,
+        s: NuvioHomeSettings,
+        manifestIds: Map<String, String>,
+        cache: Map<String, com.joabtv.app.data.local.CachedAddon>,
+    ): List<HomeRowPref> {
+        val have = layout.mapNotNullTo(HashSet()) { rowKey(it, manifestIds) }
+        val known = layout.mapTo(HashSet()) { it.key }
+        // A chave da conta é montada e comparada inteira, porque o id do manifest pode ter dois-pontos.
+        val offer = HashMap<String, com.joabtv.app.data.local.HomeCatalogRef>()
+        manifestIds.forEach { (base, id) ->
+            val a = cache[base] ?: return@forEach
+            if (id.isBlank()) return@forEach
+            a.catalogs.forEach { c -> offer.putIfAbsent("$id:${c.type}:${c.id}", com.joabtv.app.data.local.HomeCatalogRef(base, c.type, c.id, c.name, a.name)) }
+        }
+        val added = s.items.mapNotNull { item ->
+            if (item.key in have) return@mapNotNull null
+            val ref = offer[item.key] ?: return@mapNotNull null
+            if (!known.add(ref.key)) return@mapNotNull null
+            HomeRowPref(ref.key, false, "", ref)
+        }
+        if (added.isEmpty()) return layout
+        // Logo depois da última fileira do mesmo addon, para o apply não levar as dele para baixo das fileiras do JOTV.
+        val out = layout.toMutableList()
+        added.groupBy { it.ref!!.base }.forEach { (base, rows) ->
+            val at = out.indexOfLast { it.ref?.base == base }
+            if (at < 0) out.addAll(rows) else out.addAll(at + 1, rows)
+        }
+        return out
+    }
+
+    /**
      * Aplica a Início da Nuvio no layout completo do perfil (já normalizado, com todas as fileiras). Nada some da
-     * lista. Catálogo de busca nem chega aqui, porque o JOTV não guarda catálogo com extra obrigatório.
+     * lista. Catálogo que não casa com fileira (busca, addon sem o catálogo) vai para os ignorados.
      */
     fun apply(layout: List<HomeRowPref>, s: NuvioHomeSettings, manifestIds: Map<String, String>): NuvioHomeApplied {
         val byKey = LinkedHashMap<String, Int>()

@@ -57,6 +57,15 @@ class SyncEnvelope(private val capacity: Int) {
     /** O ajuste sozinho está ouvindo. Fora disso o tocador não mede nada e o som passa direto, sem custo. */
     @Volatile var listening = false
 
+    /**
+     * O ajuste sozinho pediu PCM. O ouvido recusa som codificado, e o tocador que reabrir o som usa o decodificador do
+     * aparelho no lugar de mandar direto ao receptor.
+     */
+    @Volatile var wantPcm = false
+
+    /** Quem cuida do som deste tocador agora (o som de outra fonte em uso). O que já saiu não religa a faixa por cima. */
+    @Volatile var owner: Any? = null
+
     @Synchronized fun put(frame: Int, a: Float, b: Float, c: Float) {
         idx[head] = frame
         v[head * BANDS] = a; v[head * BANDS + 1] = b; v[head * BANDS + 2] = c

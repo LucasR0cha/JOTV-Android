@@ -102,4 +102,83 @@ class HomeLayoutTest {
         val addons = mapOf(a to CachedAddon("A", listOf(com.joabtv.app.data.remote.AddonCatalog("movie", "top", "Top"))))
         assertEquals(addons, HomeLayout.decodeAddons(HomeLayout.encodeAddons(addons)))
     }
+
+    // ── Catálogos do BingeCat (casos 26, 29 e 33 do contrato de 07/12) ──
+
+    private val binge = "https://binge.test/TESTE"
+
+    private fun manifest(edit: (com.google.gson.JsonObject) -> Unit = {}): com.google.gson.JsonObject =
+        com.google.gson.JsonParser.parseString(javaClass.getResource("/fixtures/bingecat-manifest.json")!!.readText()).asJsonObject.also(edit)
+
+    private fun cache(m: com.google.gson.JsonObject, base: String = binge) =
+        mapOf(base to CachedAddon(m["name"].asString, com.joabtv.app.data.remote.AddonLinks.homeCatalogs(m), m["id"].asString))
+
+    private fun addonRows(l: List<HomeRowPref>, base: String = binge) = l.filter { it.ref?.base == base }
+
+    @Test fun `caso 26 o BingeCat instalado registra so as 6 fileiras da Inicio`() {
+        val meta = cache(manifest())
+        val avail = HomeLayout.available(listOf(AddonEntry("$binge/manifest.json")), meta)
+        assertEquals(6, avail.size)
+        val out = HomeLayout.normalize(HomeLayout.default(emptyList()), setOf(binge), avail, autoOnBases = setOf(binge))
+        val rows = addonRows(out)
+        assertEquals(6, rows.size)
+        assertTrue(rows.all { it.enabled })
+        assertEquals(setOf("aicat_list_217823", "aicat_list_217824", "aicat_list_217825", "aicat_list_217826", "aicat_random_public_movie", "aicat_random_public_series"),
+            rows.mapTo(HashSet()) { it.ref!!.id })
+        assertEquals(6 to 426, HomeLayout.rowCounts(out, meta)[binge])
+        val (on, all) = HomeLayout.rowCounts(out, meta).getValue(binge)
+        assertEquals(
+            "Bingecat AI Assistant - Teste instalado. 6 de 426 fileiras na Início. Escolha outras em Fileiras.",
+            HomeLayout.installText(meta.getValue(binge).name, on, all),
+        )
+    }
+
+    @Test fun `caso 29 addon comum sem showInHome fica como antes`() {
+        val c = "https://comum.test"
+        val cats = (1..25).map { com.joabtv.app.data.remote.AddonCatalog("movie", "c$it", "Catálogo $it") }
+        val meta = mapOf(c to CachedAddon("Comum", cats, "org.comum"))
+        val avail = HomeLayout.available(listOf(AddonEntry("$c/manifest.json")), meta)
+        assertEquals(25, avail.size)
+        val out = HomeLayout.normalize(HomeLayout.default(emptyList()), setOf(c), avail, autoOnBases = setOf(c))
+        val rows = addonRows(out, c)
+        assertEquals(25, rows.size)
+        assertEquals(10, rows.count { it.enabled })
+        assertEquals(10 to 25, HomeLayout.rowCounts(out, meta)[c])
+        assertEquals("Comum instalado. 10 de 25 fileiras na Início. Escolha outras em Fileiras.", HomeLayout.installText("Comum", 10, 25))
+        // Sem cache o total é o do layout, como antes.
+        assertEquals(10 to 25, HomeLayout.rowCounts(out, emptyMap())[c])
+    }
+
+    @Test fun `caso 33 lista nova do manifest entra na Inicio so com showInHome verdadeiro`() {
+        val entries = listOf(AddonEntry("$binge/manifest.json"))
+        val v1 = HomeLayout.normalize(HomeLayout.default(emptyList()), setOf(binge), HomeLayout.available(entries, cache(manifest())), setOf(binge))
+        fun v2(home: Boolean) = manifest { m ->
+            m.getAsJsonArray("catalogs").add(com.google.gson.JsonParser.parseString(
+                """{"type":"movie","id":"aicat_list_217900","name":"Lista nova","showInHome":$home,"extra":[{"name":"skip"}]}""",
+            ))
+        }
+        val on = HomeLayout.normalize(v1, setOf(binge), HomeLayout.available(entries, cache(v2(true))), setOf(binge))
+        assertEquals(7, addonRows(on).count { it.enabled })
+        assertTrue(addonRows(on).first { it.ref!!.id == "aicat_list_217900" }.enabled)
+        // Com showInHome falso ela fica só no cache (o painel Fileiras mostra) e a Início não muda.
+        val off = HomeLayout.normalize(v1, setOf(binge), HomeLayout.available(entries, cache(v2(false))), setOf(binge))
+        assertEquals(v1, off)
+        assertEquals(6 to 427, HomeLayout.rowCounts(off, cache(v2(false)))[binge])
+    }
+
+    @Test fun `cache do manifest guarda home falso e o filtro na ordem e le o cache antigo`() {
+        val cats = listOf(
+            com.joabtv.app.data.remote.AddonCatalog("all", "aicat_cs_1", "Airing", home = false),
+            com.joabtv.app.data.remote.AddonCatalog("movie", "top_only", "Top", extra = linkedMapOf("year" to "2026", "genre" to "Top")),
+        )
+        val raw = HomeLayout.encodeAddons(mapOf(a to CachedAddon("A", cats, "org.a")))
+        val back = HomeLayout.decodeAddons(raw).getValue(a).catalogs
+        assertEquals(cats, back)
+        assertEquals(listOf("year", "genre"), back[1].extra.keys.toList())
+        assertFalse(raw.contains("\"h\":true"))
+        // Cache de antes, sem h e sem x, lê home verdadeiro e sem filtro.
+        val old = HomeLayout.decodeAddons("""{"$a":{"n":"A","id":"org.a","c":[{"t":"movie","i":"top","n":"Top"}]}}""").getValue(a).catalogs.single()
+        assertTrue(old.home)
+        assertTrue(old.extra.isEmpty())
+    }
 }

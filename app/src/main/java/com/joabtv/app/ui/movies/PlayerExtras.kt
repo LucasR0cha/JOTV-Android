@@ -15,6 +15,8 @@ import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.DiscardingTrackOutput
 import androidx.media3.extractor.Extractor
@@ -157,15 +159,30 @@ internal fun <V> keepNewest(all: Map<String, V>, max: Int, at: (V) -> Long): Map
     if (all.size <= max) all
     else all.entries.sortedByDescending { at(it.value) }.take(max).associate { it.key to it.value }
 
+internal const val EXT_BLOCK_NNTP = "Usenet pelo motor do app só toca como vídeo principal"
+internal const val EXT_BLOCK_NZB = "Arquivo NZB precisa do TorBox conectado"
+internal const val EXT_BLOCK_P2P = "Torrent sem conta de debrid (P2P) não serve como som"
+internal const val EXT_BLOCK_LINK = "Link que não é de vídeo direto, não serve como som"
+
+/** Resumo curto de cada motivo, para a linha final da lista do som de outra fonte. */
+internal fun extAudioShort(why: String): String = when (why) {
+    EXT_BLOCK_NNTP -> "Usenet do app"
+    EXT_BLOCK_NZB -> "NZB sem TorBox"
+    EXT_BLOCK_P2P -> "torrent sem debrid"
+    EXT_BLOCK_LINK -> "link que não é de vídeo"
+    else -> why
+}
+
 /**
  * Por que uma fonte não serve como som, ou "" se serve. [usenet] é fonte de NZB e [debrid] o nome do serviço
  * ligado (null sem conta). Magnet e NZB viram link direto pelo debrid antes de tocar, como na fonte principal.
  * Torrent sem debrid fica de fora, porque abrir um segundo torrent só para o som pesa demais no aparelho.
  */
 internal fun extAudioBlock(url: String, usenet: Boolean = false, debrid: String? = null): String = when {
-    usenet -> if (debrid.equals("TorBox", true)) "" else "Arquivo NZB precisa do TorBox conectado"
-    url.startsWith("magnet:", true) -> if (debrid != null) "" else "Torrent sem conta de debrid (P2P) não serve como som"
-    !url.startsWith("http://", true) && !url.startsWith("https://", true) -> "Link que não é de vídeo direto, não serve como som"
+    url.startsWith(com.joabtv.app.data.usenet.UsenetSources.PREFIX, true) -> EXT_BLOCK_NNTP
+    usenet -> if (debrid.equals("TorBox", true)) "" else EXT_BLOCK_NZB
+    url.startsWith("magnet:", true) -> if (debrid != null) "" else EXT_BLOCK_P2P
+    !url.startsWith("http://", true) && !url.startsWith("https://", true) -> EXT_BLOCK_LINK
     else -> ""
 }
 
@@ -260,7 +277,7 @@ internal fun cueAt(cues: List<SubCue>, posMs: Long, delayMs: Long, ratio: Double
 class ExtAudioSync(
     private val main: ExoPlayer,
     private val ext: ExoPlayer,
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
     delaySec: Double,
     private val mainEnv: SyncEnvelope,
     private val extEnv: SyncEnvelope,
@@ -288,18 +305,68 @@ class ExtAudioSync(
     // O som leva um tempo para voltar a sair depois de um pulo (uns 100 ms, mais em fone sem fio). O pulo mira esse
     // tanto à frente, e o valor se ajusta pelo erro medido depois de cada pulo.
     private var lead = 0L
+    // Remux. Os sons que vão codificados direto ao receptor saem decodificados pelo aparelho só enquanto o ajuste
+    // ouve ([decode]). mainPcm e extPcm dizem quais dos dois entraram no pedido.
+    private var decoding = false
+    private var mainPcm = false
+    private var extPcm = false
+    /** Escolha de faixa da pessoa que o aparelho não decodifica. Sai durante a escuta e volta igual no fim. */
+    private var savedOverride: androidx.media3.common.TrackSelectionOverride? = null
+    /** O som de fora está reabrindo. A espera dele não para a imagem. */
+    private var switching = false
+    private var switchJob: Job? = null
+    private var switchGen = 0
 
     private fun now() = android.os.SystemClock.elapsedRealtime()
     private fun target() = main.currentPosition - delayMs
+
+    /** O vídeo vem em HLS ou DASH, com o som em pedaços à parte. */
+    private fun adaptive(): Boolean {
+        val item = main.currentMediaItem?.localConfiguration ?: return false
+        return Util.inferContentTypeForUriAndMimeType(item.uri, item.mimeType) != C.CONTENT_TYPE_OTHER
+    }
 
     /**
      * Liga ou desliga a faixa de som do vídeo. Só em arquivo direto. Em HLS ou DASH o som vem em pedaços à parte, e
      * religar a faixa pararia a imagem enquanto os pedaços de som baixam. Nesses o som do vídeo só fica mudo, como antes.
      */
     private fun mainAudio(on: Boolean) {
-        val item = main.currentMediaItem?.localConfiguration
-        if (!on && item != null && Util.inferContentTypeForUriAndMimeType(item.uri, item.mimeType) != C.CONTENT_TYPE_OTHER) return
+        if (!on && adaptive()) return
         main.trackSelectionParameters = main.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, !on).build()
+    }
+
+    /**
+     * Desliga e religa a faixa de som de [p], para o renderer decidir de novo entre mandar direto e decodificar. Uma
+     * seleção igual à anterior não reabre o renderer, e duas trocas seguidas viram uma só, então a segunda espera a
+     * primeira valer. [still] confere antes de religar se ainda é para religar.
+     */
+    private suspend fun reopen(p: ExoPlayer, still: () -> Boolean = { true }) {
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true).build()
+        var waited = 0
+        while (p.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO) && waited < 1_000) { delay(50); waited += 50 }
+        if (still()) p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false).build()
+    }
+
+    /**
+     * Reabre o som de fora. Sem nenhuma faixa ligada o tocador dele solta o que tinha baixado, e ao religar carrega de
+     * novo. Essa espera não segura a imagem (até 10 s). O tick acerta a diferença depois.
+     */
+    private fun switchExt(): Job {
+        // Uma reabertura nova toma o lugar da que ainda corria, e só a última solta a imagem no fim.
+        switchJob?.cancel()
+        val gen = ++switchGen
+        switching = true
+        return scope.launch {
+            try {
+                reopen(ext) { !dead }
+                val t0 = now()
+                while (!dead && now() - t0 < 10_000 &&
+                    (ext.playbackState == Player.STATE_BUFFERING || !ext.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO))) delay(100)
+            } finally {
+                // O relógio do som recomeçou. As medidas de antes não valem e as primeiras de depois esperam ele assentar.
+                if (gen == switchGen) { switching = false; errCount = 0; startedAt = now() }
+            }
+        }.also { switchJob = it }
     }
 
     /** O som pula para o lugar da imagem, que espera parada até ele ficar pronto. */
@@ -366,7 +433,7 @@ class ExtAudioSync(
             } else when (state) {
                 // Som que acabou antes do vídeo não segura a imagem.
                 Player.STATE_READY, Player.STATE_ENDED -> hold(false)
-                Player.STATE_BUFFERING -> if (main.playWhenReady) hold(true)
+                Player.STATE_BUFFERING -> if (main.playWhenReady && !switching) hold(true)
                 else -> Unit
             }
         }
@@ -381,6 +448,7 @@ class ExtAudioSync(
     init {
         main.addListener(mainL)
         ext.addListener(extL)
+        mainEnv.owner = this
         hold(true) // a imagem espera o som entrar
         main.volume = 0f
         mainAudio(false)
@@ -409,6 +477,8 @@ class ExtAudioSync(
 
     private fun tick() {
         if (!ready) return
+        // O som de fora está reabrindo. Nada de medir nem de segurar a imagem até ele voltar.
+        if (switching) { follow(); return }
         if (held) {
             follow()
             // O som já está pronto (ou acabou) e o aviso disso se perdeu.
@@ -459,11 +529,84 @@ class ExtAudioSync(
      * nem depois de ter falhado junto com o de fora neste aparelho.
      */
     fun listen(on: Boolean) {
-        if (dead || listening == on) return
+        if (dead) return
+        // Fim da escuta (ou do pedido que não chegou a ouvir). O que saía decodificado volta ao normal.
+        if (!on && decoding) undoDecode()
+        if (listening == on) return
         if (on && (deaf || mainEnv.blocked != null)) return
         listening = on
         mainEnv.listening = on
         mainAudio(on)
+    }
+
+    /**
+     * Remux. Pede que os sons que vão codificados direto ao receptor saiam decodificados pelo aparelho enquanto o ajuste
+     * ouve, e espera os dois lados abrirem em PCM por até [timeoutMs]. Só pede com decodificador no aparelho para a
+     * dublagem e para ao menos uma faixa do vídeo, e com o vídeo em arquivo direto quando o som dele é um dos que vão
+     * direto (em HLS e DASH religar a faixa pararia a imagem). Devolve false quando não deu, e aí tudo volta como estava.
+     * O fim da escuta ([listen] desligando) ou o [release] desfazem o pedido.
+     */
+    suspend fun decode(timeoutMs: Long = 10_000): Boolean {
+        switchJob?.join() // o som de fora ainda voltava de um pedido anterior
+        if (dead || deaf) return false
+        if (!decoding) { mainPcm = false; extPcm = false }
+        // Lado que já está no pedido não reabre de novo. O som que abriu direto ao receptor depois do pedido (o renderer
+        // já tinha decidido antes) entra nele agora.
+        val mainPass = mainEnv.blocked == SYNC_PASSTHROUGH && !mainPcm
+        val extPass = extEnv.blocked == SYNC_PASSTHROUGH && !extPcm
+        if (!mainPass && !extPass) return false
+        if ((!mainPass && mainEnv.blocked != null) || (!extPass && extEnv.blocked != null) || (mainPass && adaptive())) return false
+        val tracks = main.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }.flatMap { g -> List(g.length) { g.getTrackFormat(it) } }
+        if (!canDecodeBoth(ext.audioFormat, tracks, ::hasDecoder)) {
+            android.util.Log.i("ExtAudio", "sem decodificador para a dublagem (${ext.audioFormat?.sampleMimeType}) ou para o vídeo, fica o aviso")
+            return false
+        }
+        android.util.Log.i("ExtAudio", "pede PCM (vídeo $mainPass, som de fora $extPass)")
+        decoding = true; mainPcm = mainPcm || mainPass; extPcm = extPcm || extPass
+        mainEnv.wantPcm = true; extEnv.wantPcm = true
+        val extJob = if (extPass) switchExt() else null
+        if (mainPass) {
+            // Faixa escolhida à mão que o aparelho não decodifica sai durante a escuta. O seletor pega uma que decodifica.
+            val pick = main.trackSelectionParameters.overrides.values.firstOrNull { it.type == C.TRACK_TYPE_AUDIO }
+            if (pick != null && !decodable(pick.mediaTrackGroup.getFormat(pick.trackIndices.firstOrNull() ?: 0), ::hasDecoder)) {
+                savedOverride = pick
+                main.trackSelectionParameters = main.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_AUDIO).build()
+            }
+            reopen(main) { decoding && !dead }
+        }
+        val t0 = now()
+        while (decoding && !dead && now() - t0 < timeoutMs) {
+            if (mainEnv.blocked == null && extEnv.blocked == null && extJob?.isActive != true) {
+                android.util.Log.i("ExtAudio", "os dois sons saem decodificados em ${now() - t0} ms")
+                return true
+            }
+            delay(100)
+        }
+        if (decoding && !dead) {
+            android.util.Log.i("ExtAudio", "o som não abriu em PCM a tempo (vídeo ${mainEnv.blocked == null}, som de fora ${extEnv.blocked == null})")
+            undoDecode()
+        }
+        return false
+    }
+
+    /** Desliga o pedido de PCM. A faixa escolhida à mão volta, e o som do vídeo vai direto ao receptor quando religar. */
+    private fun endDecode() {
+        if (!decoding) return
+        decoding = false
+        mainEnv.wantPcm = false; extEnv.wantPcm = false
+        savedOverride?.let { main.trackSelectionParameters = main.trackSelectionParameters.buildUpon().setOverrideForType(it).build() }
+        savedOverride = null
+        // O ouvido do vídeo diria PCM até a faixa religar, e religada ela volta direto ao receptor.
+        if (mainPcm) mainEnv.blocked = SYNC_PASSTHROUGH
+        android.util.Log.i("ExtAudio", "pedido de PCM desligado")
+    }
+
+    /** Fim do pedido com os tocadores vivos. O som de fora reabre para voltar ao receptor e o do vídeo desliga como antes. */
+    private fun undoDecode() {
+        val extToo = extPcm
+        endDecode()
+        if (!listening) mainAudio(false)
+        if (extToo) switchExt()
     }
 
     /**
@@ -472,11 +615,11 @@ class ExtAudioSync(
      */
     fun mainAudioFailed(error: androidx.media3.common.PlaybackException): Boolean {
         val renderer = (error as? ExoPlaybackException)?.takeIf { it.type == ExoPlaybackException.TYPE_RENDERER }
-        if (dead || !listening || !MimeTypes.isAudio(renderer?.rendererFormat?.sampleMimeType)) return false
+        if (dead || !(listening || decoding) || !MimeTypes.isAudio(renderer?.rendererFormat?.sampleMimeType)) return false
         android.util.Log.i("ExtAudio", "o som do vídeo não abriu junto com o de fora (${error.errorCodeName})")
         deaf = true
-        mainEnv.blocked = SYNC_ONE_AUDIO
         listen(false)
+        mainEnv.blocked = SYNC_ONE_AUDIO
         main.prepare()
         return true
     }
@@ -493,12 +636,18 @@ class ExtAudioSync(
         if (dead) return
         dead = true
         loop.cancel()
+        switchJob?.cancel()
         main.removeListener(mainL)
         ext.removeListener(extL)
         runCatching { ext.release() }
         mainEnv.listening = false
+        // O som do vídeo que decodificava para o ajuste ouvir volta a ir direto ao receptor. Religar agora seria uma
+        // seleção igual à de agora, então a faixa reabre, e só se nenhum outro som de fora entrou nesse meio tempo.
+        val reopenMain = mainPcm && decoding && C.TRACK_TYPE_AUDIO !in main.trackSelectionParameters.disabledTrackTypes
+        endDecode()
+        if (mainEnv.owner === this) mainEnv.owner = null
         main.setPlaybackSpeed(baseSpeed())
-        mainAudio(true)
+        if (reopenMain) scope.launch { runCatching { reopen(main) { mainEnv.owner == null } } } else mainAudio(true)
         main.volume = 1f
         if (held) { held = false; if (resumeMain) main.playWhenReady = true; resumeMain = false; onHold(false) }
     }
@@ -508,6 +657,23 @@ private const val EXT_AUDIO_FAILED = "Não deu para usar o som dessa fonte. Volt
 
 /** Aviso de quando o som sai codificado para o receptor e não passa PCM pelo app. */
 internal const val SYNC_PASSTHROUGH = "O som vai codificado direto para o receptor, então não dá para comparar. Ajuste com os botões."
+
+/** O aparelho decodifica [f] ([decodes] olha a lista de decodificadores). PCM não precisa de decodificador. */
+internal fun decodable(f: Format?, decodes: (Format) -> Boolean): Boolean =
+    f?.sampleMimeType != null && (f.sampleMimeType == MimeTypes.AUDIO_RAW || decodes(f))
+
+/**
+ * O aparelho decodifica o som da dublagem ([dub]) e ao menos uma faixa de som do vídeo ([main]). Sem um dos lados o
+ * ajuste não pede PCM, e assim a dublagem nunca fica muda por causa dele.
+ */
+internal fun canDecodeBoth(dub: Format?, main: List<Format>, decodes: (Format) -> Boolean): Boolean =
+    decodable(dub, decodes) && main.any { decodable(it, decodes) }
+
+/** Decodificador do aparelho para [f], pela mesma busca do renderer de som (E-AC3 com Atmos cai no de E-AC3). */
+@OptIn(UnstableApi::class)
+private fun hasDecoder(f: Format): Boolean = runCatching {
+    MediaCodecUtil.getDecoderInfosSoftMatch(MediaCodecSelector.DEFAULT, f, false, false).isNotEmpty()
+}.getOrDefault(false)
 
 /** Aviso de quando o aparelho não abre o som do vídeo junto com o de fora, e por isso o ajuste não tem o que comparar. */
 internal const val SYNC_ONE_AUDIO = "Este aparelho não toca os dois áudios ao mesmo tempo, então não dá para comparar. Ajuste com os botões."
@@ -519,7 +685,7 @@ internal const val SYNC_ONE_AUDIO = "Este aparelho não toca os dois áudios ao 
  * fica bloqueado e vale o ajuste à mão.
  */
 @OptIn(UnstableApi::class)
-private class EnvelopeSink(sink: AudioSink, private val env: SyncEnvelope) : ForwardingAudioSink(sink) {
+internal class EnvelopeSink(sink: AudioSink, private val env: SyncEnvelope) : ForwardingAudioSink(sink) {
     private val meter = EnvelopeMeter(env)
     private var offsetUs = 0L
     private var logNext = true
@@ -531,6 +697,15 @@ private class EnvelopeSink(sink: AudioSink, private val env: SyncEnvelope) : For
     private var fresh = true
     private var lastBuf: java.nio.ByteBuffer? = null
     private var lastPts = 0L
+
+    // Com o pedido de PCM ([SyncEnvelope.wantPcm]) o som codificado não é aceito. O renderer pergunta aqui ao abrir o
+    // som (shouldUseBypass) e, ouvindo não, abre o decodificador do aparelho no lugar de mandar direto ao receptor.
+    override fun supportsFormat(format: Format): Boolean = !refuses(format) && super.supportsFormat(format)
+
+    override fun getFormatSupport(format: Format): Int =
+        if (refuses(format)) AudioSink.SINK_FORMAT_UNSUPPORTED else super.getFormatSupport(format)
+
+    private fun refuses(format: Format) = env.wantPcm && format.sampleMimeType != MimeTypes.AUDIO_RAW
 
     override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
         val bytes = if (inputFormat.sampleMimeType != MimeTypes.AUDIO_RAW) 0 else when (inputFormat.pcmEncoding) {
@@ -611,8 +786,11 @@ internal fun envelopeRenderers(context: android.content.Context, env: SyncEnvelo
                 .setEnableFloatOutput(enableFloatOutput)
                 .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                 .setAudioProcessors(arrayOf(AudioFxProcessor()))
-                .build().let { EnvelopeSink(it, env) }
+                .build().let { testSinkWrap?.invoke(it) ?: it }.let { EnvelopeSink(it, env) }
     }.setEnableDecoderFallback(true)
+
+/** Só para a prova no emulador (debug). Troca a saída de som por uma que finge receptor. Fora disso fica null. */
+@Volatile internal var testSinkWrap: ((AudioSink) -> AudioSink)? = null
 
 /**
  * Extratores do tocador do som de outra fonte. Guardam só o som. A imagem e a legenda do arquivo continuam sendo

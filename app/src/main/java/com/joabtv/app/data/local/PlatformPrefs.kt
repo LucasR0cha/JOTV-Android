@@ -101,6 +101,16 @@ class PlatformPrefs @Inject constructor(
 
         /** Catálogos de addon que viram fileira na Início (JSON, na ordem em que foram marcados). */
         private const val KEY_HOME_CATALOGS = "home_catalogs_v1"
+
+        /** Cache da sessão do player (PlayCache). Vale para o aparelho, sem perfil. */
+        private const val KEY_PLAY_CACHE = "pref_play_cache"
+
+        private fun playCacheOf(sp: android.content.SharedPreferences): Boolean? =
+            if (sp.contains(KEY_PLAY_CACHE)) sp.getBoolean(KEY_PLAY_CACHE, true) else null
+
+        /** Leitura para o player, que não tem o PlatformPrefs à mão. Nulo enquanto ninguém mexeu. */
+        fun playCacheOf(context: Context): Boolean? =
+            playCacheOf(context.getSharedPreferences("joabtv_prefs", Context.MODE_PRIVATE))
     }
 
     private val prefs = context.getSharedPreferences("joabtv_prefs", Context.MODE_PRIVATE)
@@ -433,6 +443,14 @@ class PlatformPrefs @Inject constructor(
     var frameMeter: Boolean
         get() = _frameMeter.value
         set(value) { prefs.edit().putBoolean("pref_frame_meter", value).apply(); _frameMeter.value = value }
+
+    /**
+     * Voltar no vídeo sem esperar (cache da sessão do player). Nulo enquanto ninguém mexeu, e quem lê resolve pelo modo
+     * TV (ligado no celular, desligado na TV). O padrão nunca é gravado, porque qualquer chave salva conta no [onboarded].
+     */
+    var playCache: Boolean?
+        get() = playCacheOf(prefs)
+        set(value) { prefs.edit().apply { if (value == null) remove(KEY_PLAY_CACHE) else putBoolean(KEY_PLAY_CACHE, value) }.apply() }
 
     // ── Reprodução (por perfil) ───────────────────────────────────────────────
 
@@ -848,10 +866,14 @@ class PlatformPrefs @Inject constructor(
         refreshLayout()
     }
 
-    /** Mensagem de addon instalado, a mesma na loja, no link e na importação das contas. */
+    /**
+     * Mensagem de addon instalado, a mesma na loja, no link e na importação das contas. O total é o de catálogos aceitos
+     * do manifest, que no addon com catálogos fora da Início passa do total registrado.
+     */
     fun installText(name: String, url: String): String {
-        val rows = homeLayout.filter { it.ref?.base == baseOf(url) }
-        return HomeLayout.installText(name, rows.count { it.enabled }, rows.size)
+        val base = baseOf(url)
+        val rows = homeLayout.filter { it.ref?.base == base }
+        return HomeLayout.installText(name, rows.count { it.enabled }, _addonMeta.value[base]?.catalogs?.size ?: rows.size)
     }
 
     // ── Catálogo JOTV (o catálogo próprio do app, fixo e desligável como um addon) ──
@@ -876,7 +898,8 @@ class PlatformPrefs @Inject constructor(
         if (profileId == _profileId.value) _simklLibrary.value = json
     }
 
-    private fun addonMetaOf(profileId: String): Map<String, CachedAddon> =
+    /** Manifests guardados de um perfil qualquer (a Início da conta Nuvio registra catálogo por aqui). */
+    fun addonMetaOf(profileId: String): Map<String, CachedAddon> =
         if (sharesWithActive(profileId, ProfileCategory.ADDONS)) _addonMeta.value
         else HomeLayout.decodeAddons(prefs.getString(keyFor("addon_meta_v1", profileId), null))
 
@@ -985,9 +1008,16 @@ class PlatformPrefs @Inject constructor(
         refreshLayout()
     }
 
-    /** Liga ou desliga várias fileiras de uma vez, gravando uma vez só. */
-    fun setHomeRowsEnabled(keys: Set<String>, on: Boolean) =
-        saveLayout(homeLayout.map { if (it.key in keys) it.copy(enabled = on) else it })
+    /**
+     * Liga ou desliga várias fileiras de uma vez, gravando uma vez só. Ao ligar, o catálogo de [refs] que ainda não estava
+     * na lista entra registrado. Desligar não registra nada.
+     */
+    fun setHomeRowsEnabled(keys: Set<String>, on: Boolean, refs: List<HomeCatalogRef> = emptyList()) {
+        val cur = homeLayout
+        val have = cur.mapTo(HashSet()) { it.key }
+        val added = if (on) refs.filter { it.key in keys && have.add(it.key) }.map { HomeRowPref(it.key, true, "", it) } else emptyList()
+        saveLayout(cur.map { if (it.key in keys) it.copy(enabled = on) else it } + added)
+    }
 
     /** Tira da lista a fileira de addon removido (a pessoa apertou Tirar). */
     fun dropHomeRow(key: String) = saveLayout(homeLayout.filter { it.key != key })
@@ -1057,12 +1087,7 @@ class PlatformPrefs @Inject constructor(
 
     private fun computeLayout(profileId: String = _profileId.value, fresh: Boolean = false): List<HomeRowPref> {
         val entries = addonEntriesOf(profileId)
-        val meta = addonMetaOf(profileId)
-        val available = entries.flatMap { e ->
-            val base = baseOf(e.url)
-            val m = meta[base] ?: return@flatMap emptyList()
-            m.catalogs.map { c -> HomeCatalogRef(base, c.type, c.id, c.name, m.name) }
-        }
+        val available = HomeLayout.available(entries, addonMetaOf(profileId))
         val cols = if (profileId == _profileId.value && !fresh) _collections.value else readCollections(profileId)
         val saved = HomeLayout.decode(prefs.getString(keyFor("home_layout_v1", profileId), null)) ?: HomeLayout.default(readHomeCatalogs(profileId))
         return HomeLayout.normalize(saved, entries.mapTo(HashSet()) { baseOf(it.url) }, available, autoOnBasesOf(profileId), cols, keepOrphans = true)

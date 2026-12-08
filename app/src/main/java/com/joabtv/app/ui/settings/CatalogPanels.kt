@@ -87,10 +87,41 @@ internal fun catNum(n: Int): String = java.text.NumberFormat.getIntegerInstance(
 internal fun rowTypeLabel(type: String): String = when (type) {
     "movie" -> "Filmes"
     "series" -> "Séries"
+    "all" -> "Filmes e séries"
     "anime" -> "Anime"
     "tv" -> "TV"
     "channel" -> "Canais"
     else -> type
+}
+
+/** Tipo da fileira de addon em minúscula, para a linha de baixo da Minha Início ("Addon, filmes e séries"). */
+internal fun rowTypeWord(type: String): String = when (type) {
+    "series" -> "séries"
+    "all" -> "filmes e séries"
+    "anime", "anime.movie", "anime.series" -> "anime"
+    else -> "filmes"
+}
+
+/** Tipos do addon na ordem da linha Mostrar tipo. Filme, série e all primeiro, o resto na ordem do manifest. */
+internal fun rowTypesOf(types: List<String>): List<String> {
+    val have = types.distinct()
+    return listOf("movie", "series", "all").filter { it in have } + have.filter { it !in setOf("movie", "series", "all") }
+}
+
+/** Próximo tipo da linha Mostrar tipo. Null é todos os tipos, e depois do último volta a ele. */
+internal fun nextRowType(types: List<String>, cur: String?): String? {
+    val i = if (cur == null) -1 else types.indexOf(cur)
+    return types.getOrNull(i + 1)
+}
+
+/** Rótulo da linha Mostrar tipo. */
+internal fun rowTypeShowLabel(type: String?): String = when (type) {
+    null -> "Mostrar todos os tipos"
+    "movie" -> "Mostrar só filmes"
+    "series" -> "Mostrar só séries"
+    "all" -> "Mostrar só filmes e séries"
+    "anime" -> "Mostrar só anime"
+    else -> "Mostrar só " + rowTypeLabel(type).lowercase()
 }
 
 /**
@@ -374,7 +405,13 @@ class AddonRowsViewModel @Inject constructor(
         prefs.setHomeRowEnabled(item.key, on, HomeCatalogRef(base, item.type, item.id, item.name, t.name))
     }
 
-    fun setAll(on: Boolean) = prefs.setHomeRowsEnabled(state.value.items.mapTo(HashSet()) { it.key }, on)
+    /** Marcar todas registra o catálogo que ainda não estava no layout (os de fora da Início chegam só pelo cache). */
+    fun setAll(on: Boolean) {
+        val t = target.value ?: return
+        val base = AddonLinks.baseOf(t.url)
+        val items = state.value.items
+        prefs.setHomeRowsEnabled(items.mapTo(HashSet()) { it.key }, on, items.map { HomeCatalogRef(base, it.type, it.id, it.name, t.name) })
+    }
 }
 
 private const val ROWS_PAGE = 60
@@ -400,11 +437,16 @@ fun AddonRowsPanel(
     var limit by remember(url) { mutableIntStateOf(ROWS_PAGE) }
     var query by remember(url) { mutableStateOf("") }
     var bulk by remember(url) { mutableStateOf<Boolean?>(null) }
+    // Tipo escolhido na linha Mostrar tipo (null é todos). Trocar volta às 60 primeiras e leva o foco ao primeiro catálogo.
+    var type by remember(url) { mutableStateOf<String?>(null) }
+    var refocus by remember(url) { mutableIntStateOf(0) }
+    val types = remember(st.items) { rowTypesOf(st.items.map { it.type }) }
+    val showType = st.items.size > ROWS_PAGE && types.size > 1
     val q = query.trim().lowercase()
-    val filtered = if (q.isEmpty()) st.items else st.items.filter { it.name.lowercase().contains(q) }
+    val filtered = st.items.filter { (q.isEmpty() || it.name.lowercase().contains(q)) && (!showType || type == null || it.type == type) }
     val first = remember(url) { FocusRequester() }
     val ready = st.load == AddonRowsViewModel.Load.READY
-    CatRequestFocus(first, key = ready && st.items.isNotEmpty(), enabled = ready && st.items.isNotEmpty())
+    CatRequestFocus(first, key = (ready && st.items.isNotEmpty()) to refocus, enabled = ready && st.items.isNotEmpty())
 
     SidePanelDialog(
         title = "Fileiras de $name",
@@ -452,6 +494,14 @@ fun AddonRowsPanel(
                         modifier = gate,
                     )
                 }
+            }
+            if (showType) {
+                val tv = LocalIsTv.current
+                PanelItem(
+                    rowTypeShowLabel(type),
+                    { type = nextRowType(types, type); limit = ROWS_PAGE; refocus++ },
+                    sub = if (tv) "OK troca o tipo" else "Clique para trocar o tipo",
+                )
             }
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 filtered.take(limit).forEachIndexed { i, item ->

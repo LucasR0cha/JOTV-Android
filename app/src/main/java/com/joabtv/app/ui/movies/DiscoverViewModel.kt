@@ -353,7 +353,7 @@ class DiscoverViewModel @Inject constructor(
     private suspend fun fetchAddon(s: UiState, skip: Int): AddonPage? {
         val c = s.catalog ?: return null
         val metas = stremio.catalogMetas(c.base, c.type, c.id, skip, extra = s.addonFilters) ?: return null
-        return AddonPage(addonMetas.resolve(metas, c.type == "series"), metas.map { it.id })
+        return AddonPage(addonMetas.resolve(metas, c.type), metas.map { it.id })
     }
 
     private suspend fun fetch(s: UiState, page: Int): Page? {

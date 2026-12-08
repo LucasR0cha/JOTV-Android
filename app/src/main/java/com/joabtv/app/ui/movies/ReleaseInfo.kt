@@ -53,7 +53,7 @@ private val RELEASE_FILE = Regex("(?:\\.mkv|\\.mp4|\\.avi|\\.S\\d{1,2}E\\d{1,3}\
 // Compilados uma vez só. Dentro da função cada cartão refazia todos a cada recomposição.
 private val RELEASE_HDR10P = Regex("HDR10\\+|HDR10Plus", RegexOption.IGNORE_CASE)
 private val RELEASE_USENET = Regex("""\busenet\b|\beasynews\b|\bnzb\b""", RegexOption.IGNORE_CASE)
-private val RELEASE_USENET_URL = Regex("""^nzb:|^usenet:|\.nzb(\?|$)""", RegexOption.IGNORE_CASE)
+private val RELEASE_USENET_URL = com.joabtv.app.data.remote.NZB_LINK
 private val RELEASE_TRUEHD = Regex("\\btrue[ .-]?hd\\b", RegexOption.IGNORE_CASE)
 private val RELEASE_DDP = Regex("\\bddp|e[ .-]?ac3|dd\\+", RegexOption.IGNORE_CASE)
 private val RELEASE_DTS = Regex("\\bdts(?:[ .-]?hd)?\\b", RegexOption.IGNORE_CASE)

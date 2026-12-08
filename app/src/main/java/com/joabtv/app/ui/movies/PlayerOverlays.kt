@@ -284,7 +284,8 @@ internal fun sourceKindLabel(stream: com.joabtv.app.data.remote.StremioStream?, 
         ?.takeIf { it.isNotBlank() } ?: debridName
     return when {
         stream?.kind == "nntp" -> "NNTP"
-        stream?.kind == "usenet" -> listOfNotNull("Usenet", service).joinToString(" · ")
+        // Easynews direto toca o link http, sem o debrid conectado. A sigla só entra quando o addon pôs ou o debrid resolveu.
+        stream?.kind == "usenet" -> listOfNotNull("Usenet", service.takeIf { playVia == "debrid" || stream.service.isNotBlank() }).joinToString(" · ")
         playVia == "p2p" -> "P2P"
         playVia == "debrid" || stream?.kind == "debrid" -> listOfNotNull("Debrid", service).joinToString(" · ")
         else -> "Link direto"

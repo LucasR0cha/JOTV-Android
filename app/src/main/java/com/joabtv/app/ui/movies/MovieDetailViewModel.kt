@@ -159,7 +159,7 @@ class MovieDetailViewModel @Inject constructor(
                 // Torrent que o debrid tem pronto, ou link de debrid do addon marcado como pronto ([RD+], ⚡). Esse não é testado.
                 debrid = if (debridCached[it.url] == true || com.joabtv.app.data.debrid.DebridLinks.cachedTag(it.name)) 2 else 0,
                 kind = it.kind,
-                addonRank = it.addonRank, addonSettled = it.addonSettled,
+                addonRank = it.addonRank, addonSettled = it.addonSettled, nzb = it.nzbUrl.isNotBlank(), name = it.name,
             )
         }
         fun movieFacts() = factsOf(stremioStreams, runtimeMin)

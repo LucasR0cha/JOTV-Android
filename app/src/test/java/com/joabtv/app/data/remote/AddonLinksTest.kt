@@ -200,4 +200,105 @@ class AddonLinksTest {
         assertNull(AddonLinks.capturedLink("https://evil.com%2Fstrem.fun/manifest.json"))
         org.junit.Assert.assertNotNull(AddonLinks.capturedLink("stremio://torrentio.strem.fun:443/x/manifest.json"))
     }
+
+    // ── Catálogos do BingeCat. addon-catalogs.json e bingecat-manifest.json são os mesmos arquivos do teste da web. ──
+
+    private fun fixture(name: String) = JsonParser.parseString(javaClass.getResource("/fixtures/$name")!!.readText()).asJsonObject
+    private val common by lazy { fixture("addon-catalogs.json") }
+    private val bingecat by lazy { fixture("bingecat-manifest.json") }
+
+    private fun expected(e: com.google.gson.JsonElement): AddonCatalog? = if (e.isJsonNull) null else e.asJsonObject.let { o ->
+        AddonCatalog(
+            o["type"].asString, o["id"].asString, o["name"].asString, o["home"].asBoolean,
+            o.getAsJsonObject("extra").entrySet().associate { it.key to it.value.asString },
+        )
+    }
+
+    @Test fun `casos 1 a 14 a regra de cada catalogo e a mesma da web`() {
+        val cases = common.getAsJsonArray("catalogs")
+        assertTrue(cases.size() >= 17)
+        cases.forEach { el ->
+            val c = el.asJsonObject
+            assertEquals("caso ${c["case"]} ${c["title"]}", expected(c["android"]), AddonLinks.catalogRule(c.getAsJsonObject("catalog")))
+        }
+    }
+
+    @Test fun `caso 8 o filtro obrigatorio vai no pedido na ordem do manifest e o None nao vai`() {
+        val c = JsonParser.parseString(
+            """{"type":"movie","id":"top_only","name":"Top","extra":[
+              {"name":"year","isRequired":true,"options":["2026"]},
+              {"name":"genre","isRequired":true,"default":"Top","options":["Top","Ação"]},
+              {"name":"region","isRequired":true,"default":"None"},{"name":"skip"}]}""",
+        ).asJsonObject
+        val r = AddonLinks.catalogRule(c)!!
+        assertEquals(listOf("year", "genre"), r.extra.keys.toList())
+        val base = "https://addon.test"
+        assertEquals("$base/catalog/movie/top_only/year=2026&genre=Top.json", AddonLinks.catalogUrl(base, r.type, r.id, r.extra))
+        // Tabela do pedido da Regra 1.
+        val top = AddonLinks.catalogRule(common.getAsJsonArray("catalogs").map { it.asJsonObject }.first { it["case"].asInt == 8 }.getAsJsonObject("catalog"))!!
+        assertEquals("$base/catalog/movie/top_only/genre=Top.json", AddonLinks.catalogUrl(base, top.type, top.id, top.extra))
+        assertEquals("$base/catalog/movie/top_only/genre=Top&skip=20.json", AddonLinks.catalogUrl(base, top.type, top.id, top.extra, 20))
+        val byId = AddonLinks.homeCatalogs(bingecat).associateBy { it.id }
+        val cs = byId.getValue("aicat_cs_34429242")
+        assertEquals("$base/catalog/movie/aicat_cs_34429242.json", AddonLinks.catalogUrl(base, cs.type, cs.id, cs.extra))
+        assertEquals("$base/catalog/movie/aicat_cs_34429242/skip=20.json", AddonLinks.catalogUrl(base, cs.type, cs.id, cs.extra, 20))
+        val all = byId.getValue("aicat_cs_34430951")
+        assertEquals("$base/catalog/all/aicat_cs_34430951.json", AddonLinks.catalogUrl(base, all.type, all.id, all.extra))
+        assertEquals("$base/catalog/all/aicat_cs_34430951/skip=20.json", AddonLinks.catalogUrl(base, all.type, all.id, all.extra, 20))
+    }
+
+    @Test fun `caso 15 o manifest inteiro do BingeCat da 426 aceitos no Android`() {
+        val want = common.getAsJsonObject("manifest").getAsJsonObject("android")
+        val c = AddonLinks.homeCatalogs(bingecat)
+        assertEquals(431, bingecat.getAsJsonArray("catalogs").size())
+        assertEquals(want["accepted"].asInt, c.size)
+        assertEquals(426, c.size)
+        assertEquals(want["movie"].asInt, c.count { it.type == "movie" })
+        assertEquals(want["series"].asInt, c.count { it.type == "series" })
+        assertEquals(want["all"].asInt, c.count { it.type == "all" })
+        assertEquals(0, c.count { it.type.startsWith("anime") })
+        assertEquals(want["home"].asInt, c.count { it.home })
+        assertEquals(want["withExtra"].asInt, c.count { it.extra.isNotEmpty() })
+        assertEquals(
+            listOf("aicat_list_217823", "aicat_list_217824", "aicat_list_217825", "aicat_list_217826", "aicat_random_public_movie", "aicat_random_public_series"),
+            c.filter { it.home }.map { it.id },
+        )
+        assertTrue(c.none { it.id.startsWith("aicat_search_dummy") || it.id.startsWith("aicat_external") })
+    }
+
+    @Test fun `casos 16 a 20 o tipo de cada item e o mesmo da web`() {
+        val metas = common.getAsJsonArray("metas")
+        assertTrue(metas.size() >= 13)
+        metas.forEach { el ->
+            val m = el.asJsonObject
+            val meta = m.getAsJsonObject("meta")
+            fun s(k: String) = meta[k]?.asString.orEmpty()
+            assertEquals("caso ${m["case"]} ${meta}", m["kind"].asString, AddonLinks.metaKind(s("type"), s("id"), s("imdb_id"), m["catalogType"].asString))
+        }
+    }
+
+    @Test fun `casos 18 e 20 o par no TMDB de cada id`() {
+        assertNull(AddonLinks.tmdbOf("tmdb:73361", "", "drop"))
+        assertEquals(TmdbLink(tmdb = 73361), AddonLinks.tmdbOf("tmdb:series:73361", "", "series"))
+        assertEquals(TmdbLink(tmdb = 73361), AddonLinks.tmdbOf("tmdb:tv:73361", "", "series"))
+        assertEquals(TmdbLink(tmdb = 73361), AddonLinks.tmdbOf("tmdb:movie:73361", "", "movie"))
+        // Em catálogo de série o tmdb sem tipo vale, como antes.
+        assertEquals(TmdbLink(tmdb = 73361), AddonLinks.tmdbOf("tmdb:73361", "", "series"))
+        assertEquals(TmdbLink(lookup = "tt0388629"), AddonLinks.tmdbOf("tt0388629", "", "find"))
+        assertEquals(TmdbLink(lookup = "81189", source = "tvdb_id"), AddonLinks.tmdbOf("tvdb:81189", "", "find"))
+        // kitsu sem imdb_id não acha par e o item fica de fora. Com o imdb_id acha.
+        assertNull(AddonLinks.tmdbOf("kitsu:856", "", "series"))
+        assertNull(AddonLinks.tmdbOf("mal:21", "", "movie"))
+        assertEquals(TmdbLink(lookup = "tt0388629"), AddonLinks.tmdbOf("kitsu:856", "tt0388629", "series"))
+        assertEquals("find", AddonLinks.metaKind("", "kitsu:856", "tt0388629", "all"))
+    }
+
+    @Test fun `caso 41 a regra passa pelo manifest inteiro em menos de 50 ms`() {
+        AddonLinks.homeCatalogs(bingecat)
+        val t0 = System.nanoTime()
+        val c = AddonLinks.homeCatalogs(bingecat)
+        val ms = (System.nanoTime() - t0) / 1_000_000.0
+        assertEquals(426, c.size)
+        assertTrue("levou $ms ms", ms < 50)
+    }
 }

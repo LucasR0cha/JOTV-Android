@@ -175,7 +175,7 @@ private fun SourcePanelRow(action: TvPlayerAction, focused: Boolean, movieTitle:
         .padding(horizontal = 14.dp, vertical = 10.dp)
 
     Column(Modifier.alpha(if (action.disabled || action.busy) 0.45f else 1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (action.header.isNotBlank()) com.joabtv.app.ui.common.Eyebrow(action.header, Modifier.padding(top = 10.dp, start = 4.dp))
+        action.header.split('\n').filter { it.isNotBlank() }.forEachIndexed { n, h -> com.joabtv.app.ui.common.Eyebrow(h, Modifier.padding(top = if (n == 0) 10.dp else 0.dp, start = 4.dp)) }
         if (action.chips.isNotEmpty()) {
             if (action.summary.isNotBlank()) Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(action.summary, color = TextTertiary, fontSize = 13.sp)

@@ -903,7 +903,7 @@ private fun MorePanel(
     val first = remember { FocusRequester() }
     CatRequestFocus(first)
     val sub = if (r.collectionId != null) "Coleção com " + com.joabtv.app.ui.collections.countOf(r.folders, "pasta", "pastas")
-    else "Do addon ${r.addonName}, " + if (r.pref.ref?.type == "series") "séries" else "filmes"
+    else "Do addon ${r.addonName}, " + rowTypeWord(r.pref.ref?.type.orEmpty())
     SidePanelDialog(r.title, onDismiss, sub = sub) {
         val items = buildList<Triple<String, ImageVector, () -> Unit>> {
             if (r.pref.ref != null) {

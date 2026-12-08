@@ -7,8 +7,24 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 
-/** Catálogo de um addon que pode virar fileira na Início (só filme e série sem filtro obrigatório). */
-data class AddonCatalog(val type: String, val id: String, val name: String)
+/**
+ * Catálogo do manifest aceito pela [AddonLinks.catalogRule]. [home] falso é o catálogo com showInHome falso, que só entra
+ * na Início quando a pessoa liga em Fileiras ou a conta Nuvio lista. [extra] é o valor de cada filtro obrigatório que vai
+ * no pedido, na ordem do manifest (o None fica de fora).
+ */
+data class AddonCatalog(
+    val type: String,
+    val id: String,
+    val name: String,
+    val home: Boolean = true,
+    val extra: Map<String, String> = emptyMap(),
+)
+
+/** Par de um item de catálogo no TMDB. [tmdb] já pronto, ou [lookup] a procurar no find do TMDB pela fonte [source]. */
+data class TmdbLink(val tmdb: Int = 0, val lookup: String = "", val source: String = "imdb_id")
+
+/** Addon ligado que a pasta de coleção pode usar. [manifestId] vazio quando não se sabe, [catalogs] null sem cache. */
+data class PickAddon(val base: String, val manifestId: String, val catalogs: List<AddonCatalog>?)
 
 /** Catálogo que pode ser fonte de coleção. [genres] vem do extra "genre" do manifest. */
 data class AddonCatalogOption(
@@ -136,19 +152,106 @@ object AddonLinks {
         return sb.toString()
     }
 
-    /** Catálogos do manifest que abrem sem filtro obrigatório, só de filme e série. */
-    fun homeCatalogs(manifest: JsonObject): List<AddonCatalog> {
-        val arr = manifest.arr("catalogs") ?: return emptyList()
-        return arr.mapNotNull { el ->
-            val c = el.obj() ?: return@mapNotNull null
-            val type = c.str("type")
-            val id = c.str("id")
-            if (id.isBlank() || (type != "movie" && type != "series")) return@mapNotNull null
-            if ((c.arr("extraRequired")?.size() ?: 0) > 0) return@mapNotNull null
-            val extraReq = c.arr("extra")?.any { e -> e.obj()?.get("isRequired")?.let { it.isJsonPrimitive && it.asBoolean } == true } == true
-            if (extraReq) return@mapNotNull null
-            AddonCatalog(type, id, c.str("name").ifBlank { id })
+    /** Catálogos do manifest aceitos pela [catalogRule], na ordem do manifest. É o que o cache da Início guarda. */
+    fun homeCatalogs(manifest: JsonObject): List<AddonCatalog> =
+        manifest.arr("catalogs")?.mapNotNull { it.obj()?.let(::catalogRule) }.orEmpty()
+
+    /** Tipos de catálogo que o Android aceita. Anime fica de fora até a decisão sobre o Kitsu. */
+    private val CATALOG_TYPES = setOf("movie", "series", "all")
+
+    /**
+     * Decide um catálogo do manifest. Recusa tipo fora de filme, série e all, busca obrigatória e filtro obrigatório sem
+     * valor usável (o padrão em texto, ou a única opção). O None é o sem filtro e não vai no pedido. Igual ao catalogRule
+     * do sources.js da web.
+     */
+    fun catalogRule(c: JsonObject): AddonCatalog? {
+        val type = c.str("type")
+        val id = c.str("id")
+        if (id.isBlank() || type !in CATALOG_TYPES) return null
+        val declared = c.arr("extra")?.mapNotNull { it.obj() }.orEmpty()
+        // Só o verdadeiro de JSON conta. O asBoolean do Gson leria o texto "true" como verdadeiro.
+        val required = LinkedHashSet<String>()
+        declared.forEach { e ->
+            val r = e.get("isRequired")
+            if (r != null && r.isJsonPrimitive && r.asJsonPrimitive.isBoolean && r.asBoolean) required += e.str("name")
         }
+        required += c.strings("extraRequired")
+        if (required.any { it.equals("search", true) }) return null
+        val extra = LinkedHashMap<String, String>()
+        for (name in required) {
+            val e = declared.firstOrNull { it.str("name") == name } ?: return null
+            val value = textOf(e.get("default"))
+                ?: e.arr("options")?.takeIf { it.size() == 1 }?.let { textOf(it[0]) }
+                ?: return null
+            if (!value.trim().equals("none", true)) extra[name] = value
+        }
+        val home = c.get("showInHome")?.let { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean && !it.asBoolean } != true
+        return AddonCatalog(type, id, c.str("name").ifBlank { id }, home, extra)
+    }
+
+    /** Texto com algo além de espaço, ou null. */
+    private fun textOf(el: JsonElement?): String? =
+        el?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString?.takeIf { it.isNotBlank() }
+
+    /**
+     * Tipo do cartão de um item de catálogo. Devolve movie, series, find (procurar no TMDB e usar a lista que achou) ou
+     * drop (fica de fora). O type do item vale primeiro, depois o tipo do catálogo, e no catálogo all o formato do id.
+     */
+    fun metaKind(metaType: String, id: String, imdbId: String, catalogType: String): String {
+        if (metaType == "movie" || metaType == "series") return metaType
+        when (catalogType) {
+            "movie", "anime.movie" -> return "movie"
+            "series", "anime", "anime.series" -> return "series"
+            "all" -> Unit
+            else -> return "drop"
+        }
+        return when {
+            id.startsWith("tmdb:movie:") -> "movie"
+            id.startsWith("tmdb:series:") || id.startsWith("tmdb:tv:") -> "series"
+            TT.containsMatchIn(id) || id.startsWith("tvdb:") || imdbId.startsWith("tt") -> "find"
+            // tmdb:N sem tipo existe como filme e como série no TMDB.
+            else -> "drop"
+        }
+    }
+
+    private val TT = Regex("""^tt\d+""")
+    private val TMDB = Regex("""^tmdb:(?:(?:movie|series|tv):)?(\d+)""")
+    private val TVDB = Regex("""^tvdb:(\d+)""")
+
+    /**
+     * Par do item no TMDB. Id tmdb (com ou sem o tipo) já vem pronto. Id tt, o imdb_id e o tvdb vão para o find. Item de
+     * [kind] drop, e id kitsu, mal, anilist e anidb sem imdb_id, não acham par.
+     */
+    fun tmdbOf(id: String, imdbId: String, kind: String): TmdbLink? {
+        if (kind == "drop") return null
+        TMDB.find(id)?.groupValues?.get(1)?.toIntOrNull()?.let { return TmdbLink(tmdb = it) }
+        TT.find(id)?.value?.let { return TmdbLink(lookup = it) }
+        if (imdbId.startsWith("tt")) return TmdbLink(lookup = imdbId)
+        TVDB.find(id)?.groupValues?.get(1)?.let { return TmdbLink(lookup = it, source = "tvdb_id") }
+        return null
+    }
+
+    /**
+     * Addon que a pasta de coleção usa. O de mesmo id de manifest ganha. Sem ele, o primeiro addon (na ordem de
+     * prioridade de [addons]) que é o mesmo addon com outro token e tem o catálogo. Null quando nenhum serve.
+     */
+    fun pickAddon(addonId: String, type: String, catalogId: String, addons: List<PickAddon>): String? {
+        if (addonId.isBlank()) return null
+        addons.firstOrNull { it.manifestId == addonId }?.let { return it.base }
+        return addons.firstOrNull { a ->
+            sameAddonOtherToken(addonId, a.manifestId) && a.catalogs.orEmpty().any { it.type == type && it.id == catalogId }
+        }?.base
+    }
+
+    /**
+     * Mesmo addon com outro token no meio do id (com.aicat.OUTRO.nuvio e com.aicat.TESTE.nuvio). Pelo menos três partes
+     * separadas por ponto, o mesmo número de partes, a primeira e a última iguais e no máximo uma diferente.
+     */
+    fun sameAddonOtherToken(a: String, b: String): Boolean {
+        val pa = a.split('.')
+        val pb = b.split('.')
+        if (pa.size < 3 || pa.size != pb.size || pa.first() != pb.first() || pa.last() != pb.last()) return false
+        return pa.indices.count { pa[it] != pb[it] } <= 1
     }
 
     /**

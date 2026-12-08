@@ -42,10 +42,45 @@ internal val playbackHttpClient by lazy {
     AppDns.mediaClient.newBuilder().addInterceptor(playbackRequestInterceptor).build()
 }
 
+/** NZB pelo prefixo (nzb ou usenet) ou pelo .nzb no fim do caminho ou da query. Mesma regra da web (sources.js) e do Roku (Sources.brs). */
+internal val NZB_LINK = Regex("""^(?:nzb|usenet):|\.nzb(?:[?#]|$)""", RegexOption.IGNORE_CASE)
+private val HTTP_LINK = Regex("^https?://", RegexOption.IGNORE_CASE)
+
+/** Link http do NZB que o endereço aponta, já sem o prefixo, ou null. */
 internal fun nzbLink(url: String): String? {
     val prefixed = url.startsWith("nzb:", true) || url.startsWith("usenet:", true)
     val direct = if (prefixed) url.substringAfter(':').removePrefix("//") else url
-    return direct.takeIf { it.startsWith("http", true) && (prefixed || it.substringBefore('?').endsWith(".nzb", true)) }
+    return direct.takeIf { HTTP_LINK.containsMatchIn(it) && (prefixed || NZB_LINK.containsMatchIn(it)) }
+}
+
+/**
+ * Link http(s) que não é NZB. Toca direto, mesmo com nzbUrl junto ou Easynews no nome (o AIOStreams entrega o Easynews
+ * assim). O mesmo link no url e no nzbUrl é NZB (indexador Newznab sem .nzb no fim). Mesma regra do directLink da web
+ * (sources.js) e do Roku (Sources.brs).
+ */
+internal fun directLink(url: String?, nzbUrl: String? = null): Boolean =
+    url != null && HTTP_LINK.containsMatchIn(url) && !NZB_LINK.containsMatchIn(url) && url != nzbUrl
+
+/** NZB que a fonte toca, ou vazio. Só sem link http tocável, e aí vale o link NZB do addon ou o nzbUrl. */
+internal fun nzbOf(url: String?, nzbUrl: String?): String =
+    if (directLink(url, nzbUrl)) "" else url?.let { nzbLink(it) } ?: nzbUrl.orEmpty()
+
+private val USERINFO = Regex("^(https?://)([^/?#]*)@", RegexOption.IGNORE_CASE)
+
+/**
+ * Usuário e senha no endereço (https://usuario:senha@host/) saem do link e vão no cabeçalho Authorization Basic. O OkHttp
+ * do player não manda a senha do endereço e o teste da fonte tomava 401. Authorization do addon não é trocado. Mesma regra
+ * do splitAuth da web (sources.js) e do Roku (Sources.brs). O link fica sem a senha também no histórico.
+ */
+internal fun splitAuth(url: String, headers: Map<String, String>): Pair<String, Map<String, String>> {
+    val m = USERINFO.find(url) ?: return url to headers
+    val clean = m.groupValues[1] + url.substring(m.range.last + 1)
+    if (headers.keys.any { it.equals("Authorization", true) }) return clean to headers
+    val info = m.groupValues[2]
+    // Sem o mais virar espaço, como o decodeURIComponent da web.
+    fun plain(s: String) = runCatching { java.net.URLDecoder.decode(s.replace("+", "%2B"), "UTF-8") }.getOrDefault(s)
+    val auth = okhttp3.Credentials.basic(plain(info.substringBefore(':')), plain(info.substringAfter(':', "")), Charsets.UTF_8)
+    return clean to headers + ("Authorization" to auth)
 }
 
 internal fun playbackMimeType(url: String, contentType: String = "", prefix: String = ""): String? {

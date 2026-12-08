@@ -1,6 +1,7 @@
 package com.joabtv.app.data.local
 
 import com.joabtv.app.data.remote.AddonCatalog
+import com.joabtv.app.data.remote.AddonLinks
 
 /**
  * Fileiras próprias do app. [catalog] marca as que vêm do catálogo JOTV (TMDB) e somem quando
@@ -236,11 +237,39 @@ object HomeLayout {
         }.getOrNull()
     }
 
+    /**
+     * Catálogos que entram sozinhos na Início, os de [AddonCatalog.home] verdadeiro dos addons instalados. Os outros
+     * ficam no cache e só entram no layout pelo painel Fileiras ou pela Início da conta Nuvio.
+     */
+    fun available(entries: List<AddonEntry>, meta: Map<String, CachedAddon>): List<HomeCatalogRef> = entries.flatMap { e ->
+        val base = AddonLinks.baseOf(e.url)
+        val m = meta[base] ?: return@flatMap emptyList()
+        m.catalogs.filter { it.home }.map { c -> HomeCatalogRef(base, c.type, c.id, c.name, m.name) }
+    }
+
+    /**
+     * Fileiras de cada addon, ligadas e o total. O total é o de catálogos aceitos do cache do manifest e, sem cache, o de
+     * fileiras do layout. Assim o addon só com catálogos fora da Início continua com o botão Fileiras.
+     */
+    fun rowCounts(layout: List<HomeRowPref>, meta: Map<String, CachedAddon>): Map<String, Pair<Int, Int>> {
+        val rows = layout.filter { it.ref != null }.groupBy { it.ref!!.base }
+        return (rows.keys + meta.keys).associateWith { base ->
+            val mine = rows[base].orEmpty()
+            mine.count { it.enabled } to (meta[base]?.catalogs?.size ?: mine.size)
+        }
+    }
+
     fun encodeAddons(map: Map<String, CachedAddon>): String {
         val root = org.json.JSONObject()
         map.forEach { (base, a) ->
             val cats = org.json.JSONArray()
-            a.catalogs.forEach { c -> cats.put(org.json.JSONObject().put("t", c.type).put("i", c.id).put("n", c.name)) }
+            a.catalogs.forEach { c ->
+                val o = org.json.JSONObject().put("t", c.type).put("i", c.id).put("n", c.name)
+                if (!c.home) o.put("h", false)
+                // Pares em vetor, porque o objeto do org.json não guarda a ordem dos filtros.
+                if (c.extra.isNotEmpty()) o.put("x", org.json.JSONArray().apply { c.extra.forEach { (k, v) -> put(org.json.JSONArray().put(k).put(v)) } })
+                cats.put(o)
+            }
             root.put(base, org.json.JSONObject().put("n", a.name).put("c", cats).put("id", a.id))
         }
         return root.toString()
@@ -257,7 +286,10 @@ object HomeLayout {
                     o.optString("n"),
                     (0 until cats.length()).mapNotNull { i ->
                         val c = cats.optJSONObject(i) ?: return@mapNotNull null
-                        AddonCatalog(c.optString("t"), c.optString("i"), c.optString("n")).takeIf { it.id.isNotBlank() }
+                        val x = c.optJSONArray("x")
+                        val extra = LinkedHashMap<String, String>()
+                        if (x != null) for (j in 0 until x.length()) x.optJSONArray(j)?.takeIf { it.length() == 2 }?.let { extra[it.optString(0)] = it.optString(1) }
+                        AddonCatalog(c.optString("t"), c.optString("i"), c.optString("n"), c.optBoolean("h", true), extra).takeIf { it.id.isNotBlank() }
                     },
                     o.optString("id"),
                 )

@@ -76,11 +76,12 @@ class AddonStoreViewModel @Inject constructor(
         load(false)
         viewModelScope.launch { prefs.addons.collect { l -> _ui.update { it.copy(installed = l) } } }
         viewModelScope.launch {
-            prefs.homeLayoutFlow.collect { l ->
+            // O total vem do cache do manifest, que conta também os catálogos fora da Início.
+            kotlinx.coroutines.flow.combine(prefs.homeLayoutFlow, prefs.addonMetaFlow, ::Pair).collect { (l, meta) ->
                 _ui.update {
                     it.copy(
-                        rowCounts = l.filter { r -> r.ref != null }.groupBy { r -> r.ref!!.base }
-                            .mapValues { (_, rows) -> AddonsViewModel.RowCount(rows.count { r -> r.enabled }, rows.size) },
+                        rowCounts = com.joabtv.app.data.local.HomeLayout.rowCounts(l, meta)
+                            .mapValues { (_, n) -> AddonsViewModel.RowCount(n.first, n.second) },
                     )
                 }
             }

@@ -124,7 +124,7 @@ class NuvioHomeSettingsTest {
     }
 
     @Test fun `caso 7 catalogo de busca nunca entra`() {
-        // O JOTV nem guarda catálogo com extra obrigatório, então o item da busca não acha par.
+        // Catálogo de busca nunca fica no cache do manifest nem no layout, então o item da busca não acha par.
         val s = NuvioHome.parse(settings(listOf(catItem("org.a", "movie", "search", 0))))
         val r = NuvioHome.apply(layout(), s, ids)
         assertEquals(1, r.ignored)
@@ -234,6 +234,90 @@ class NuvioHomeSettingsTest {
         assertTrue(NuvioHome.turnSuggestionsOff(doneBefore = false, ordered = 3))
         assertFalse(NuvioHome.turnSuggestionsOff(doneBefore = false, ordered = 0))
         assertFalse(NuvioHome.turnSuggestionsOff(doneBefore = true, ordered = 19))
+    }
+
+    // ── Catálogos do BingeCat (casos 31 a 33 do contrato de 07/12) ──
+
+    private val binge = "https://binge.test/TESTE"
+    private val bingeId = "com.aicat.TESTE.nuvio"
+    private val bingeIds = mapOf(binge to bingeId)
+    private val homeSix = listOf(
+        "movie" to "aicat_list_217823", "series" to "aicat_list_217824", "movie" to "aicat_list_217825",
+        "series" to "aicat_list_217826", "movie" to "aicat_random_public_movie", "series" to "aicat_random_public_series",
+    )
+
+    private fun bingeManifest(extra: String? = null): com.google.gson.JsonObject =
+        com.google.gson.JsonParser.parseString(javaClass.getResource("/fixtures/bingecat-manifest.json")!!.readText()).asJsonObject.also { m ->
+            if (extra != null) m.getAsJsonArray("catalogs").add(com.google.gson.JsonParser.parseString(extra))
+        }
+
+    private fun bingeCache(m: com.google.gson.JsonObject = bingeManifest()) =
+        mapOf(binge to com.joabtv.app.data.local.CachedAddon(m["name"].asString, com.joabtv.app.data.remote.AddonLinks.homeCatalogs(m), m["id"].asString))
+
+    /** Layout de quem instalou o BingeCat. Só as 6 fileiras de showInHome verdadeiro, ligadas. */
+    private fun bingeLayout(cache: Map<String, com.joabtv.app.data.local.CachedAddon> = bingeCache()) = HomeLayout.normalize(
+        HomeLayout.default(emptyList()), setOf(binge),
+        HomeLayout.available(listOf(com.joabtv.app.data.local.AddonEntry("$binge/manifest.json")), cache), autoOnBases = setOf(binge),
+    )
+
+    private fun bingeItems(): List<JSONObject> =
+        listOf(
+            catItem(bingeId, "movie", "aicat_cs_34429242", 0),
+            catItem(bingeId, "all", "aicat_cs_34430951", 1, enabled = false),
+            catItem(bingeId, "movie", "aicat_search_dummy_movie", 2),
+        ) + homeSix.mapIndexed { i, (t, id) -> catItem(bingeId, t, id, 3 + i) }
+
+    private fun bingeApply(layout: List<HomeRowPref>, s: NuvioHomeSettings, cache: Map<String, com.joabtv.app.data.local.CachedAddon> = bingeCache()) =
+        NuvioHome.apply(NuvioHome.registerMissing(layout, s, bingeIds, cache), s, bingeIds)
+
+    @Test fun `caso 31 a Inicio da conta registra e liga a lista fora da Inicio`() {
+        val before = bingeLayout()
+        assertEquals(6, before.count { it.ref != null })
+        val s = NuvioHome.parse(settings(bingeItems()))
+        val r = bingeApply(before, s)
+        val rows = r.layout.filter { it.ref?.base == binge }
+        assertEquals(8, rows.size)
+        // A primeira entra registrada, visível e na frente das outras fileiras do addon.
+        assertEquals("aicat_cs_34429242", rows.first().ref!!.id)
+        assertTrue(rows.first().enabled)
+        // A segunda entra registrada e escondida. A de busca vai para os ignorados.
+        val airing = rows.first { it.ref!!.id == "aicat_cs_34430951" }
+        assertFalse(airing.enabled)
+        assertEquals("all", airing.ref!!.type)
+        assertNull(r.layout.firstOrNull { it.ref?.id == "aicat_search_dummy_movie" })
+        assertEquals(1, r.ignored)
+        assertEquals(8, r.ordered)
+        // As fileiras do addon continuam juntas, na ordem da conta.
+        val idx = r.layout.indices.filter { r.layout[it].ref?.base == binge }
+        assertEquals((idx.first()..idx.last()).toList(), idx)
+        assertEquals(listOf("aicat_cs_34429242", "aicat_cs_34430951") + homeSix.map { it.second }, rows.map { it.ref!!.id })
+        // Aplicar de novo dá o mesmo resultado, e a Início salva segue igual depois do normalize.
+        assertEquals(r.layout, bingeApply(r.layout, s).layout)
+        val again = HomeLayout.normalize(r.layout, setOf(binge), HomeLayout.available(listOf(com.joabtv.app.data.local.AddonEntry("$binge/manifest.json")), bingeCache()), setOf(binge))
+        assertEquals(rows, again.filter { it.ref?.base == binge })
+    }
+
+    @Test fun `caso 32 o nome com o tipo da fileira all`() {
+        val s = NuvioHome.parse(settings(bingeItems().map { if (it.optString("catalog_id") == "aicat_cs_34430951") it.put("enabled", true) else it }, showType = true))
+        val r = bingeApply(bingeLayout(), s)
+        assertEquals("🍥 Airing Now - Filmes e séries", r.layout.first { it.ref?.id == "aicat_cs_34430951" }.displayTitle)
+        assertEquals("Netflix - Filmes", r.layout.first { it.ref?.id == "aicat_cs_34429242" }.displayTitle)
+    }
+
+    @Test fun `caso 33 lista nova que a conta lista entra quando o manifest relido traz`() {
+        val novo = """{"type":"movie","id":"aicat_list_217900","name":"Lista nova","showInHome":false,"extra":[{"name":"skip"}]}"""
+        val s = NuvioHome.parse(settings(listOf(catItem(bingeId, "movie", "aicat_list_217900", 0)) + homeSix.mapIndexed { i, (t, id) -> catItem(bingeId, t, id, 1 + i) }))
+        // Manifest antigo sem a lista. Nada muda e a lista fica nos ignorados.
+        val v1 = bingeApply(bingeLayout(), s)
+        assertNull(v1.layout.firstOrNull { it.ref?.id == "aicat_list_217900" })
+        assertEquals(1, v1.ignored)
+        // Manifest relido com a lista (mesmo com showInHome falso). Ela entra ligada e na frente.
+        val cache2 = bingeCache(bingeManifest(novo))
+        val v2 = bingeApply(bingeLayout(cache2), s, cache2)
+        val rows = v2.layout.filter { it.ref?.base == binge }
+        assertEquals("aicat_list_217900", rows.first().ref!!.id)
+        assertTrue(rows.first().enabled)
+        assertEquals(0, v2.ignored)
     }
 
     @Test fun `resumo da parte sem os sinais proibidos`() {

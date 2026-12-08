@@ -279,8 +279,8 @@ data class SourceTransport(val label: String, val icon: androidx.compose.ui.grap
 internal fun transportOf(s: com.joabtv.app.data.remote.StremioStream, debridShort: String, knownCached: Boolean = false): SourceTransport {
     // Sigla no selo (TB, RD, PM). O nome inteiro esmagava o do addon na mesma linha.
     fun nameOf(short: String) = short.uppercase(java.util.Locale.ROOT)
-    // Torrent toca pelo debrid conectado, e NZB de addon só pelo TorBox.
-    val viaAccount = s.kind == "p2p" || (s.kind == "usenet" && debridShort.equals("TB", true))
+    // Torrent toca pelo debrid conectado, e NZB de addon só pelo TorBox. Easynews direto (sem nzbUrl) não passa pelo TorBox.
+    val viaAccount = s.kind == "p2p" || (s.kind == "usenet" && s.nzbUrl.isNotBlank() && debridShort.equals("TB", true))
     val svc = s.service.ifBlank { if (viaAccount) debridShort else "" }.takeIf { it.isNotBlank() }?.let(::nameOf)
     val I = androidx.compose.material.icons.Icons.Default
     return when {

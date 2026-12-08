@@ -42,6 +42,8 @@ data class AddonMeta(
     /** posterShape do addon (poster, landscape ou square). Vazio é retrato. */
     val posterShape: String = "",
     val imdbId: String = "",
+    /** type do item (movie ou series). O catálogo all usa para saber o tipo de cada cartão. */
+    val type: String = "",
 )
 
 /** Stream HTTP resolvido de um addon Stremio (toca direto no ExoPlayer). */
@@ -168,8 +170,11 @@ class StremioAddonService @Inject constructor(
     private fun baseOf(manifestOrBase: String) = manifestOrBase.trim()
         .removeSuffix("/manifest.json").removeSuffix("/")
 
-    /** Baixa e lê o manifest do addon. null se não responder ou não for um manifest válido. */
-    suspend fun getManifest(manifestUrl: String): AddonManifest? = withContext(Dispatchers.IO) {
+    /**
+     * Baixa e lê o manifest do addon. null se não responder ou não for um manifest válido. Com [cache] falso não grava
+     * no cache do perfil ativo (quem lê para outro perfil grava no perfil de destino).
+     */
+    suspend fun getManifest(manifestUrl: String, cache: Boolean = true): AddonManifest? = withContext(Dispatchers.IO) {
         val url = normalizeManifestUrl(manifestUrl)
         if (url.isBlank()) return@withContext null
         val body = runCatching {
@@ -202,7 +207,7 @@ class StremioAddonService @Inject constructor(
             ).also { m ->
                 if (m.name.isNotBlank()) addonNames[baseOf(url)] = m.name
                 // A Início monta as fileiras de addon a partir disso, sem esperar a rede.
-                prefs.cacheManifest(url, m.name, m.catalogs, m.id)
+                if (cache) prefs.cacheManifest(url, m.name, m.catalogs, m.id)
             }
         }.getOrNull()
     }
@@ -257,7 +262,8 @@ class StremioAddonService @Inject constructor(
         val ep = if (type == "series") episode else null
         val sn = if (type == "series") season else null
         streams.mapNotNull { s ->
-            val nzb = if (s.url.isNullOrBlank()) s.nzbUrl.orEmpty() else nzbLink(s.url).orEmpty()
+            // Por onde a fonte toca sai do link (nzbOf). kind abaixo é o que a fonte é, e pode vir só do texto.
+            val nzb = nzbOf(s.url, s.nzbUrl)
             val raw = (s.title ?: s.name ?: "Stream")
             val file = hint(s.behaviorHints, "filename").orEmpty()
             // Texto inteiro com teto de tamanho, porque vem do addon.
@@ -267,7 +273,7 @@ class StremioAddonService @Inject constructor(
             val rank = qualityRankOf(s.name.orEmpty()).takeIf { it > 0 }
                 ?: qualityRankOf(file).takeIf { it > 0 }
                 ?: qualityRankOf(full)
-            val url = when {
+            val link = when {
                 nzb.startsWith("http") -> nzb
                 !s.url.isNullOrBlank() && s.url.startsWith("http") -> s.url
                 // Torrent toca pelo motor P2P embutido. Vira magnet estável com as dicas de qual arquivo tocar.
@@ -280,6 +286,8 @@ class StremioAddonService @Inject constructor(
                 )?.let(TorrentMagnet::build)
                 else -> null
             } ?: return@mapNotNull null
+            // Link que toca direto perde a senha do endereço para o Authorization. NZB vai ao TorBox como veio.
+            val (url, headers) = if (nzb.isBlank()) splitAuth(link, streamHeaders(s.behaviorHints)) else link to streamHeaders(s.behaviorHints)
             // Addon de torrent costuma pôr a resolução só no name, que então entra no rótulo pra aparecer na lista.
             val text = if (TorrentMagnet.isMagnet(url) && qualityRankOf(raw) == 0 && !s.name.isNullOrBlank() && s.name != raw) "${s.name} · $raw" else raw
             StremioStream(
@@ -287,7 +295,7 @@ class StremioAddonService @Inject constructor(
                 hdr = hasHdr(full), dolbyVision = hasDolbyVision(full), atmos = hasAtmos(full), ptAudio = ptAudio(full),
                 releaseText = full, fileName = file.take(512),
                 fileSize = hint(s.behaviorHints, "videoSize")?.toLongOrNull()?.coerceAtLeast(0) ?: 0,
-                headers = streamHeaders(s.behaviorHints),
+                headers = headers,
                 subtitles = parseStreamSubtitles(s.subtitles, url, addonName),
                 nzbUrl = nzb,
                 name = s.name.orEmpty().take(200),
@@ -439,6 +447,7 @@ class StremioAddonService @Inject constructor(
                     rating = str("imdbRating").toDoubleOrNull() ?: 0.0,
                     posterShape = str("posterShape"),
                     imdbId = str("imdb_id").takeIf { it.startsWith("tt") }.orEmpty(),
+                    type = str("type"),
                 )
             }
         }.getOrNull()
