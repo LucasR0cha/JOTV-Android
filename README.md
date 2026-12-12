@@ -12,14 +12,14 @@
 Um app só para celular, tablet, Android TV, LG webOS, Samsung Tizen, Roku, Windows e Linux.<br>
 O catálogo vem do TMDB, em português. Os vídeos vêm dos addons e dos plugins que você escolhe.
 
-[![Baixar para Android](https://img.shields.io/badge/Android-baixar%20o%20APK-3DDC84?style=for-the-badge&logo=android&logoColor=white)](../../releases/latest)
-[![Baixar para LG webOS](https://img.shields.io/badge/LG%20webOS-baixar%20o%20IPK-A50034?style=for-the-badge&logo=lg&logoColor=white)](../../releases/latest)
-[![Baixar para Samsung Tizen](https://img.shields.io/badge/Samsung%20Tizen-baixar%20o%20WGT-1428A0?style=for-the-badge&logo=samsung&logoColor=white)](../../releases/latest)
-[![Baixar para Windows](https://img.shields.io/badge/Windows-baixar%20o%20instalador-0078D4?style=for-the-badge&logo=windows&logoColor=white)](../../releases/latest)
-[![Baixar para Linux](https://img.shields.io/badge/Linux-x64%20e%20ARM64-FCC624?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.9)
+[![Baixar para Android](https://img.shields.io/badge/Android-baixar%20o%20APK-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.36)
+[![Baixar para LG webOS](https://img.shields.io/badge/LG%20webOS-baixar%20o%20IPK-A50034?style=for-the-badge&logo=lg&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.36)
+[![Baixar para Samsung Tizen](https://img.shields.io/badge/Samsung%20Tizen-baixar%20o%20WGT-1428A0?style=for-the-badge&logo=samsung&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.36)
+[![Baixar para Windows](https://img.shields.io/badge/Windows-baixar%20o%20instalador-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.36)
+[![Baixar para Linux](https://img.shields.io/badge/Linux-x64%20e%20ARM64-FCC624?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.10)
 [![Baixar para Roku](https://img.shields.io/badge/Roku-baixar%20o%20ZIP-6C3C97?style=for-the-badge&logo=roku&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.12)
 
-[Novidades](#novidades) · [Na TV](#na-tv) · [No celular](#no-celular) · [No Windows](#no-windows) · [No Linux](#no-linux) · [No Roku](#no-roku) · [Tudo o que o app faz](#tudo-o-que-o-app-faz) · [Instalação](#instalação) · [Para desenvolvedores](#para-desenvolvedores)
+[Novidades](#novidades) · [Galeria](#galeria) · [No Windows](#no-windows) · [No Linux](#no-linux) · [No Roku](#no-roku) · [Tudo o que o app faz](#tudo-o-que-o-app-faz) · [Versões compatíveis](#versões-compatíveis) · [Instalação](#instalação) · [Para desenvolvedores](#para-desenvolvedores)
 
 </div>
 
@@ -38,6 +38,16 @@ próprio perfil com lista, histórico e progresso.
 O JOTV não hospeda nem distribui vídeo nenhum. Leia o [aviso legal](#aviso-legal).
 
 ## Novidades
+
+### JOTV 1.0.36
+
+No celular, a opção "Voltar no vídeo sem esperar" (Configurações, Reprodução) agora vem ligada. Ao voltar alguns minutos no filme, o trecho que já tocou sai do aparelho na hora, sem baixar de novo. O trecho fica guardado só enquanto o player está aberto, até 1 GB, e é apagado ao sair. Na Android TV ela continua desligada por padrão, porque pesa mais em TV box simples, e dá para ligar na mesma tela.
+Na Android TV, a opção "Fontes só no player" passou a valer. A página do título esconde a lista de fontes e o Assistir abre o player direto, também nos episódios. A sinopse inteira chega ao Android. No celular, toque na sinopse da série para abrir e fechar o texto, e na TV a sinopse cortada recebe foco e o OK abre o texto inteiro num painel lateral.
+No Ao vivo do Android, a opção Guia EPG, em Adicionar fonte, recebe o endereço de um guia XMLTV avulso. A programação aparece nos canais das outras fontes, o guia que já vem dos addons continua valendo e a mensagem diz quantos canais ganharam programação.
+O backup entre aparelhos ficou mais completo, em todas as versões. O layout da Início (ordem, fileiras escondidas e nomes que você deu) e os favoritos de canais Xtream do Ao vivo passam nos dois sentidos entre celular, TVs e computador, inclusive em backups já salvos. Importar fonte de Ao vivo com código muito longo travava o computador e as TVs, e uma fileira com nome estranho no arquivo parava a importação no meio. Os dois foram corrigidos. O celular também leva agora a opção de mostrar a aba Addons no menu.
+O Linux 0.2.10 traz as correções do backup. O Roku continua na 1.0.12. As novidades desta versão foram testadas em testes automáticos, ainda sem TV e celular físicos.
+
+[Android, LG, Samsung e Windows](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.36) · [Linux x64 e ARM64](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.10) · [Roku](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.12)
 
 ### JOTV 1.0.35
 
@@ -156,7 +166,7 @@ de piscar, com uma grade larga e rolagem infinita. O Melhorar imagem agora tamb�
 
 O Windows 0.2.17 e o Linux 0.2.2 levam a interface nova, com tudo o que está acima. O Roku 1.0.4 ganha o pôster personalizado.
 
-[Baixar a v1.0.35](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.35) (Android, LG, Samsung e Windows), [baixar o Linux 0.2.9](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.9) e [baixar o Roku 1.0.12](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.12).
+[Baixar a v1.0.36](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.36) (Android, LG, Samsung e Windows), [baixar o Linux 0.2.10](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.10) e [baixar o Roku 1.0.12](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.12).
 
 ### Perfis independentes
 
@@ -457,7 +467,7 @@ A lista de fontes mostra resultados de todos os addons já na primeira página. 
 As Configurações abrem com **Seu catálogo**, cinco cartões que mostram o estado de cada coisa e já trazem o botão da próxima ação. Entrou no Nuvio ou no Stremio, o **Trazer tudo** aparece no próprio cartão, e o painel **O que veio** mostra o que chegou e o motivo de cada parte que não veio. Na **Minha Início** a linha inteira liga e desliga, o modo **Mover** troca a ordem (na TV pelas setas, no celular por Para o topo e Para o fim), e dá para renomear, escolher o destaque em lista e **Voltar ao padrão** com Desfazer. Cada addon tem o painel **Fileiras**, e o addon novo entra com as 10 primeiras fileiras para a Início não encher de uma vez. A Início vazia ensina o caminho, com Ligar sugestões, Explorar addons e Organizar a Início.
 
 <p align="center">
-  <img src="docs/readme/tv-minha-inicio.jpg" alt="Minha Início na Android TV com a lista de fileiras, o resumo ao lado e os botões Mover e Renomear" width="100%">
+  <img src="docs/readme/tv-minha-inicio.jpg" alt="Minha Início na TV com a lista de fileiras, o resumo ao lado e os botões Mover e Renomear" width="100%">
 </p>
 
 ### Torrent sem debrid também na TV LG, no Windows e no Linux
@@ -481,11 +491,11 @@ coleções chegam pela **conta Nuvio**, por **link** ou **colando o JSON**, que 
 Nuvio, então entra e sai igual.
 
 <p align="center">
-  <img src="docs/readme/tv-colecao-inicio.jpg" alt="Fileira de coleção na Início da TV com as pastas Marvel, Pixar, Star Wars e Netflix" width="100%">
+  <img src="docs/readme/tv-colecao-inicio.jpg" alt="Fileira de coleção na Início da TV com as pastas Marvel, Pixar, Lucasfilm e Walt Disney" width="100%">
 </p>
 
 <p align="center">
-  <img src="docs/readme/tv-colecao-pasta.jpg" alt="Pasta Marvel aberta na TV com as abas Tudo, Marvel Studios e Vingadores" width="100%">
+  <img src="docs/readme/tv-colecao-pasta.jpg" alt="Pasta Marvel aberta na TV com as abas Tudo, Marvel, Vingadores e Homem-Aranha" width="100%">
 </p>
 
 ### Fontes que se explicam
@@ -521,35 +531,111 @@ vídeo, com a lista e a programação, e o CH+ e o CH- trocam de canal.
 | **Login com QR na TV** | O login por código do Stremio, do Nuvio, do Real-Debrid e do TorBox mostra o QR ao lado do código. É só apontar a câmera do celular. |
 | **Player novo no celular** | Controles na base da tela, como na TV, com botões maiores para o toque e espaço certo para a fonte ampliada do sistema. |
 
-## Na TV
+## Galeria
+
+As capturas usam dados públicos do TMDB e fontes de demonstração. Cada legenda diz o recurso que aparece.
+
+### Na TV (LG webOS, Samsung Tizen e Roku)
 
 Versões próprias para **LG webOS** e **Samsung Tizen** (da TV de 2017 em diante, com o modo Tizen Legacy), leves e
-feitas para o controle remoto, e o mesmo APK do celular na **Android TV**.
+feitas para o controle remoto. O Roku tem o mesmo visual, escrito em BrightScript. As telas abaixo são do webOS.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/readme/tv-inicio.jpg" alt="Início da TV com destaque em tela cheia"><br><b>Início</b><br><sub>Destaque em tela cheia que acompanha o título em foco, com trailer opcional.</sub></td>
-    <td width="50%"><img src="docs/readme/tv-detalhe.jpg" alt="Detalhe de um filme na TV"><br><b>Detalhe</b><br><sub>Logo do título, nota, classificação, sinopse e o Assistir que já sabe a melhor fonte.</sub></td>
+    <td width="50%"><img src="docs/readme/tv-inicio.jpg" alt="Início da TV com destaque em tela cheia e a fileira Em alta"><br><b>Início</b><br><sub>Destaque em tela cheia que acompanha o título em foco, com trailer opcional, e as fileiras do TMDB.</sub></td>
+    <td width="50%"><img src="docs/readme/tv-detalhe.jpg" alt="Detalhe de um filme na TV com logo e botões"><br><b>Detalhe</b><br><sub>Logo do título, nota, classificação, sinopse e o Assistir que já sabe a melhor fonte.</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/readme/tv-descobrir.jpg" alt="Tela Descobrir com filtros"><br><b>Descobrir</b><br><sub>Filtros de conteúdo, ordem, gênero, ano, classificação e nota mínima, ou os catálogos e filtros dos seus addons.</sub></td>
-    <td width="50%"><img src="docs/readme/tv-busca.jpg" alt="Busca com teclado na tela"><br><b>Busca</b><br><sub>Teclado na tela pensado para o controle e buscas recentes.</sub></td>
+    <td width="50%"><img src="docs/readme/tv-fontes.jpg" alt="Fontes em seções por addon com filtros e selos 4K, HDR10, Atmos e Dual áudio"><br><b>Fontes por addon</b><br><sub>Uma seção por addon, filtros Mostrar e Addon e selos de 4K, HDR10, Atmos e Dual áudio.</sub></td>
+    <td width="50%"><img src="docs/readme/tv-busca.jpg" alt="Busca com teclado na tela e resultados"><br><b>Busca</b><br><sub>Teclado na tela pensado para o controle e buscas recentes.</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/readme/tv-perfis.jpg" alt="Seletor de perfis"><br><b>Perfis</b><br><sub>Cada perfil com a própria lista e o próprio histórico, e o perfil infantil.</sub></td>
-    <td width="50%"><img src="docs/readme/tv-configuracoes.jpg" alt="Configurações da TV"><br><b>Configurações</b><br><sub>Início, Coleções, contas, TV ao vivo, addons e debrid, com o resumo ao lado.</sub></td>
+    <td width="50%"><img src="docs/readme/tv-descobrir.jpg" alt="Tela Descobrir com filtros e grade"><br><b>Descobrir</b><br><sub>Filtros de conteúdo, ordem, gênero, ano, classificação e nota mínima, ou os catálogos e filtros dos seus addons.</sub></td>
+    <td width="50%"><img src="docs/readme/tv-fileiras.jpg" alt="Painel Fileiras de um addon com busca e filtro por tipo"><br><b>Fileiras do addon</b><br><sub>O painel Fileiras escolhe quais catálogos do addon aparecem na Início, com busca e o filtro Mostrar tipo.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/readme/tv-colecao-inicio.jpg" alt="Fileira de coleção Estúdios na Início"><br><b>Coleções na Início</b><br><sub>Fileira de pastas temáticas, como Marvel, Pixar, Lucasfilm e Walt Disney.</sub></td>
+    <td width="50%"><img src="docs/readme/tv-colecao-pasta.jpg" alt="Pasta Marvel aberta com abas"><br><b>Pasta de coleção</b><br><sub>Uma aba por fonte e a aba Tudo, que junta os títulos sem repetir.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/readme/tv-minha-inicio.jpg" alt="Minha Início com a lista de fileiras, Mover e Renomear"><br><b>Minha Início</b><br><sub>Ligue, desligue, mova e renomeie cada fileira, com o resumo ao lado.</sub></td>
+    <td width="50%"><img src="docs/readme/tv-perfis.jpg" alt="Seletor de perfis com perfil infantil"><br><b>Perfis</b><br><sub>Cada perfil com a própria lista e o próprio histórico, e o perfil infantil.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/readme/tv-ao-vivo.jpg" alt="Aba Ao vivo com canais, categorias e programa atual"><br><b>TV ao vivo</b><br><sub>Canais por categoria, programa atual com barra de progresso e o botão Guia de TV.</sub></td>
+    <td width="50%"><img src="docs/readme/tv-ao-vivo-guia.jpg" alt="Guia de TV em grade com a programação por canal"><br><b>Guia de TV</b><br><sub>Programação em grade, por canal e por horário, lida do XMLTV e dos addons.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/readme/tv-player-audio.jpg" alt="Painel Áudio com som de outra fonte em seções por addon"><br><b>Som de outra fonte</b><br><sub>Ouça a dublagem de uma versão sobre a imagem de outra, com a lista separada por addon e o selo DUB.</sub></td>
+    <td width="50%"><img src="docs/readme/tv-player-som.jpg" alt="Player com o painel Ajustes de som"><br><b>Ajustes de som</b><br><sub>Amplificação até 200 por cento, normalização, realce de diálogos, modo noturno e limitador.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/readme/tv-player-legenda.jpg" alt="Painel de legendas com Ajustar sozinho resolvido"><br><b>Legenda e sincronia</b><br><sub>O Ajustar sozinho acerta o atraso da legenda e avisa o resultado, aqui uma legenda atrasada 2,4 segundos.</sub></td>
+    <td width="50%"><img src="docs/readme/tv-calendario.jpg" alt="Calendário semanal com séries da Minha Lista"><br><b>Calendário</b><br><sub>Semana com as séries da Minha Lista e os selos Novo episódio, Nova temporada e Estreia.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/readme/tv-plugins.jpg" alt="Tela de Plugins com repositório e provedores"><br><b>Plugins</b><br><sub>Repositório de demonstração com quatro provedores, dois ativados, cada um com interruptor e teste.</sub></td>
+    <td width="50%"><img src="docs/readme/tv-configuracoes.jpg" alt="Configurações rolada até a seção Reprodução"><br><b>Configurações</b><br><sub>Reprodução, Seu catálogo, contas, TV ao vivo, addons e debrid, com o resumo ao lado.</sub></td>
   </tr>
 </table>
 
-## No celular
+### Na Android TV
+
+O mesmo APK do celular, com telas próprias para o controle remoto.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/readme/atv-inicio.jpg" alt="Início da Android TV com menu lateral e destaque"><br><b>Início</b><br><sub>Menu lateral, destaque em tela cheia e a fileira Últimos trailers.</sub></td>
+    <td width="50%"><img src="docs/readme/atv-detalhe.jpg" alt="Detalhe com a sinopse cortada em foco"><br><b>Detalhe</b><br><sub>A sinopse cortada recebe foco, e o OK abre o texto inteiro.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/readme/atv-sinopse.jpg" alt="Painel lateral com a sinopse inteira"><br><b>Sinopse inteira (novo na 1.0.36)</b><br><sub>Painel lateral com a sinopse completa, aberto pelo OK.</sub></td>
+    <td width="50%"><img src="docs/readme/atv-fontes.jpg" alt="Lista de fontes de um addon com filtros"><br><b>Fontes</b><br><sub>Versões do mesmo título com selos de qualidade e áudio, e filtros por idioma e resolução.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/readme/atv-busca.jpg" alt="Busca da TV com teclado na tela"><br><b>Busca</b><br><sub>Teclado na tela, com o teclado do Google disponível ao apertar OK no campo.</sub></td>
+    <td width="50%"></td>
+  </tr>
+</table>
+
+### No celular
 
 O mesmo visual da TV, feito para o toque, com a barra em cápsula embaixo. Tem tudo o que a TV tem e
 mais o editor de coleções, downloads, Chromecast e Picture in Picture. No player, os controles ficam no centro da tela e o Melhorar imagem é opcional.
 
 <p align="center">
   <img src="docs/readme/celular.jpg" alt="Cinco telas do JOTV no celular" width="100%"><br>
-  <sub>Início com a coleção fixada, pasta Marvel com a aba Tudo, detalhe, lista de fontes e TV ao vivo</sub>
+  <sub>Início com destaque, fileiras, detalhe com a sinopse inteira, lista de fontes e Configurações em Reprodução</sub>
 </p>
+
+<table>
+  <tr>
+    <td width="20%"><img src="docs/readme/celular-inicio.jpg" alt="Início do celular com destaque e botão Assistir"><br><sub><b>Início</b><br>Destaque com o botão Assistir.</sub></td>
+    <td width="20%"><img src="docs/readme/celular-fileiras.jpg" alt="Fileiras com selos 4K, HDR e DUB"><br><sub><b>Fileiras</b><br>Últimos trailers e Tops do Momento, com selos de qualidade e idioma.</sub></td>
+    <td width="20%"><img src="docs/readme/celular-detalhe.jpg" alt="Detalhe com a sinopse inteira aberta"><br><sub><b>Sinopse inteira</b><br>Toque na sinopse para abrir e fechar o texto.</sub></td>
+    <td width="20%"><img src="docs/readme/celular-fontes.jpg" alt="Lista de fontes com selos"><br><sub><b>Fontes</b><br>Quatro versões com selos 4K, HDR10, Atmos, Dublado e Legendado.</sub></td>
+    <td width="20%"><img src="docs/readme/celular-reproducao.jpg" alt="Configurações de Reprodução com Voltar no vídeo sem esperar ligado"><br><sub><b>Reprodução</b><br>Voltar no vídeo sem esperar, ligado por padrão no celular.</sub></td>
+  </tr>
+</table>
+
+### Capturas do Windows
+
+<table>
+  <tr>
+    <td width="33%"><img src="docs/readme/pc-inicio.jpg" alt="Início do JOTV no Windows"><br><sub><b>Início</b><br>Destaque, menu lateral e fileiras no app do Windows 0.2.28.</sub></td>
+    <td width="33%"><img src="docs/readme/pc-detalhe.jpg" alt="Fontes agrupadas por addon no Windows"><br><sub><b>Fontes</b><br>Filtros Mostrar e Addon e cartões agrupados por addon.</sub></td>
+    <td width="33%"><img src="docs/readme/pc-configuracoes.jpg" alt="Configurações no Windows com Seu catálogo e Perfis"><br><sub><b>Configurações</b><br>Seu catálogo (Minha Início, Nuvio, Stremio, Addons, Plugins e Coleções), Perfis e o resumo.</sub></td>
+  </tr>
+</table>
+
+### Capturas da Samsung
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/readme/samsung-inicio.jpg" alt="Início do JOTV numa TV Samsung Tizen"><br><b>Início</b><br><sub>Início da versão 1.3.38 num emulador de TV Samsung com Tizen 10.</sub></td>
+    <td width="50%"><img src="docs/readme/samsung-detalhe.jpg" alt="Detalhe com sinopse inteira e fontes na Samsung"><br><b>Detalhe e fontes</b><br><sub>Sinopse inteira, botões e a lista de fontes com filtros.</sub></td>
+  </tr>
+</table>
 
 ## No Windows
 
@@ -583,141 +669,194 @@ O mesmo visual do webOS na TV Roku, escrito em BrightScript. Funciona pelo contr
 destaque, o detalhe com as fontes dos seus addons e o player do Roku com legenda, escolha de áudio e retomada de onde parou. O
 debrid (Real-Debrid, TorBox e Premiumize) transforma o torrent pronto em link direto. O Roku não roda JavaScript nem motor de
 torrent, então ficam de fora o P2P sem debrid, os plugins, o trailer do YouTube, o áudio de outra fonte, os downloads e o
-Chromecast. Para torrent use um addon com debrid. A versão 1.0.5 inclui o Calendário, melhorias na seleção de fontes e aviso de atualização. A instalação do ZIP é feita pelo modo desenvolvedor.
+Chromecast. Para torrent use um addon com debrid. A versão 1.0.12 inclui o Calendário, melhorias na seleção de fontes e aviso de atualização. A instalação do ZIP é feita pelo modo desenvolvedor.
 
 ## Tudo o que o app faz
 
+Quando não há aviso, o recurso vale em todos os aparelhos. Nas tabelas, **Todos** quer dizer Android (celular e TV), LG, Samsung, Windows, Linux e Roku, e **Todos, menos o Roku** deixa o Roku de fora. O Roku não roda JavaScript nem motor de torrent, e tem a lista própria no fim desta seção.
+
 <details open>
-<summary><b>Catálogo e descoberta</b></summary>
+<summary><b>Catálogo e Início</b></summary>
 
-- Início com destaque em tela cheia, trailer opcional que toca sem som depois de alguns segundos, Continuar assistindo e Novos episódios
-- Fileiras de tendências, populares, nos cinemas, lançamentos do ano, trailers e gêneros, todas do TMDB
-- Descobrir com filtros de conteúdo, ordem, gênero, ano, classificação e nota mínima
-- Busca de filmes e séries com buscas recentes
-- Detalhe com elenco, temporadas, episódios, recomendações e a franquia do filme
-- Logo do título em português quando existe, notas com vírgula e classificação indicativa do Brasil
-
-</details>
-
-<details>
-<summary><b>Fontes e player</b></summary>
-
-- Escolha automática da melhor fonte pelo áudio preferido (dublado, legendado ou tanto faz) e pela qualidade máxima
-- Teste rápido das fontes, com troca automática quando uma não responde
-- Lista de fontes com selos de resolução, HDR, Dolby Vision, Atmos, DTS e idioma
-- Som de outra fonte sincronizado, para assistir uma versão ouvindo o áudio dublado de outra
-- Pula a abertura que você já pulou uma vez e passa para o próximo episódio sozinho
-- Legenda com tamanho, fundo e atraso ajustáveis, em 53 idiomas
-- Player do celular com os controles na base, como na TV, e botões grandes para o toque
-- Prévia em miniatura ao arrastar a barra (celular)
-- Chromecast, Picture in Picture e controle pela tela bloqueada ou pelo fone (celular)
-- Download para assistir sem internet (celular)
-- DNS seguro da Cloudflare nos links de vídeo, para fugir de bloqueio de operadora (celular)
+| Recurso | Onde vale |
+|---|---|
+| Início com destaque em tela cheia que acompanha o título em foco, trailer opcional sem som depois de alguns segundos, Continuar assistindo e Novos episódios | Todos (no Roku sem o trailer e sem Novos episódios) |
+| Fileiras de tendências, populares, nos cinemas, lançamentos do ano, trailers e gêneros, todas do TMDB, carregadas em lotes | Todos (no Roku sem a fileira de trailers) |
+| Início do seu jeito (Minha Início). Liga, desliga, move e renomeia cada fileira, escolhe de onde vem o destaque, desliga as Sugestões do JOTV e tem Voltar ao padrão com Desfazer | Todos, menos o Roku |
+| Layout da Início e do catálogo que o BingeCat grava na conta Nuvio (Início, modelo de pôster e estilo do cartão) | Android celular e web (LG, Samsung, Windows, Linux) |
+| Descobrir com filtros de conteúdo, ordem, gênero, ano (e intervalo de anos), classificação e nota mínima, ou com os catálogos e filtros dos addons ligados | Todos (no Roku sem os catálogos dos addons) |
+| Busca de filmes e séries com buscas recentes. Na Android TV, OK abre o teclado do Google | Todos |
+| Minha Lista e histórico de até 250 títulos, com selo Assistido. O Continuar assistindo só avança para o episódio já lançado e a série volta quando sai episódio ou temporada nova | Todos |
+| Calendário de lançamentos, com Semana e Mês, filtros e selos Novo episódio, Nova temporada e Estreia | Todos |
+| Coleções no formato do Nuvio, em pastas com abas e aba Tudo, por conta Nuvio, link ou JSON. O editor completo e a exportação ficam no celular | Todos, menos o Roku (editor só no celular) |
+| Pôster personalizado por modelo de link, como o PostersPlus, por perfil | Todos (Roku a partir do Roku OS 9.4) |
 
 </details>
 
 <details>
-<summary><b>Addons</b></summary>
+<summary><b>Detalhe</b></summary>
 
-- Gerenciador com ordem de prioridade, liga e desliga
-- Loja com o catálogo da comunidade
-- Configuração no site do addon, com QR code para configurar pelo celular e levar o link pronto para a TV
-- Catálogos dos addons viram fileiras da Início, com o painel Fileiras para escolher quais aparecem (um addon novo entra com 10)
-- Você decide quais addons usar. O app começa sem nenhum, no celular e na TV, e você instala pelo link do manifest, pela Loja ou trazendo da sua conta Stremio ou Nuvio
+| Recurso | Onde vale |
+|---|---|
+| Elenco, temporadas, episódios, recomendações e a franquia do filme | Todos |
+| Logo do título em português quando existe, notas com vírgula e classificação indicativa do Brasil | Todos |
+| Sinopse inteira. No celular, toque para abrir e fechar. Na Android TV, OK na sinopse cortada abre um painel lateral | Android |
+| Opções nos cartões e episódios, com Ir para detalhes, Marcar como assistido e Remover, e marcação do episódio, dos anteriores e da temporada | Todos, menos o Roku |
+| Botão Adicionar ao calendário, só para título que ainda vai lançar | Todos |
+
+</details>
+
+<details>
+<summary><b>Fontes, addons e debrid</b></summary>
+
+| Recurso | Onde vale |
+|---|---|
+| Cada versão do vídeo vira um cartão com resolução, HDR, Dolby Vision, Atmos, DTS, canais de áudio e idioma (Dublado, Legendado, Dual áudio) | Todos |
+| Lista de fontes em seções por addon, na ordem de Gerenciar addons, com filtros Mostrar (idioma e qualidade) e Addon, e a mesma versão achada em vários addons juntada num cartão | Todos |
+| Escolha automática da melhor fonte pelo idioma e pela qualidade máxima, ou pela ordem dos addons (Assistir escolhe por) | Todos |
+| O app só abre o link da fonte que você escolhe, sem teste automático que adicione torrent na sua conta de debrid | Todos |
+| Troca automática para a próxima fonte quando uma falha, link mudo desiste em uns 30 segundos e o painel marca as fontes testadas | Todos |
+| Fontes só no player. A página do título esconde a lista e o Assistir abre o player direto | Android celular e Android TV |
+| Formatador do cartão no estilo do AIOStreams (cartão do JOTV, texto do addon ou modelo seu) e indicação de como toca (Debrid, Usenet, NNTP, P2P ou link direto) | Todos |
+| Gerenciador de addons com ordem de prioridade, liga e desliga, Tornar preferido e Loja com o catálogo da comunidade | Todos, menos o Roku |
+| Configuração no site do addon, com QR code para configurar pelo celular e levar o link pronto para a TV | Todos, menos o Roku |
+| Catálogos dos addons viram fileiras da Início, com o painel Fileiras (busca e Mostrar tipo). O app começa sem addon nenhum | Todos |
+| Real-Debrid (por código ou chave), TorBox e Premiumize. Torrent pronto no debrid vira link direto, com um raio na lista | Todos |
+| Torrent sem debrid, com motor P2P próprio e o vídeo tocando enquanto baixa | Android, LG recente, Windows e Linux (Samsung experimental e desligado, Roku sem P2P) |
+| Usenet direto no provedor NNTP, com indexadores Newznab, prioridade de 1 a 5, resultados iguais juntados e troca de cópia em erro | Android, LG, Windows e Linux |
 
 </details>
 
 <details>
 <summary><b>Plugins</b></summary>
 
-- Gerenciador em Configurações, Plugins (perfil adulto), que começa vazio e só instala o que você colar
-- Repositório JavaScript no formato do Nuvio, arquivo JavaScript individual ou addon Stremio
-- Provedor novo começa desligado, com ativação, configurações próprias e teste de fontes
-- Busca, filtros, ordem de prioridade, atualização com conferência diária, backup e limpeza do cache
-- As fontes entram na lista de fontes e no player, com os cabeçalhos HTTP e as legendas
-- Busca em paralelo (até 32 ao mesmo tempo), com cada fonte aparecendo assim que chega, e cache curto
-- Código isolado no QuickJS, com limites de memória, tempo, rede e dados
+| Recurso | Onde vale |
+|---|---|
+| Gerenciador em Configurações, Plugins (perfil adulto), que começa vazio e só instala o que você colar | Android, LG, Samsung (não no Tizen Legacy), Windows e Linux |
+| Repositório JavaScript no formato do Nuvio, arquivo JavaScript individual ou addon Stremio | Idem |
+| Provedor novo começa desligado, com interruptor, configurações próprias, Testar, busca, filtros, ordem, atualização e backup | Idem |
+| Busca em paralelo (até 32 ao mesmo tempo), motor QuickJS em WebAssembly e código isolado, com limites de memória, tempo, rede e dados | Idem |
 
 </details>
 
 <details>
-<summary><b>Coleções</b></summary>
+<summary><b>Player</b></summary>
 
-- Fontes de addon e do TMDB (lista, franquia, estúdio, canal, descoberta com filtros, ator e direção)
-- Pasta com abas e aba Tudo, ou uma fileira por fonte
-- Capa, emoji, GIF animado e formato pôster, paisagem ou quadrado
-- Coleção fixada no topo da Início
-- Editor completo no celular, com atalhos para estúdios e canais conhecidos e busca no TMDB
-- Importa o mesmo JSON do Nuvio pela conta Nuvio, por link ou colando o texto, e exporta pelo celular
-
-</details>
-
-<details>
-<summary><b>Contas, debrid e torrent</b></summary>
-
-- Stremio e Nuvio por e-mail ou QR, importando addons, Minha Lista, progresso e as chaves de debrid salvas na conta
-- WeTrakr, MDBList e Simkl por código de dispositivo, avisando o que você assiste e trazendo Minha Lista, o que ficou pela metade e os episódios vistos
-- Real-Debrid (por código ou chave), TorBox e Premiumize
-- Motor P2P no Android, no Windows, no Linux e na LG webOS recente, com o vídeo tocando enquanto baixa
-- Na Samsung o P2P é experimental e vem desligado, e sem ele o torrent toca pelo debrid
-- Trazer tudo e painel O que veio mostram o resultado de cada parte importada, com o registro por perfil
+| Recurso | Onde vale |
+|---|---|
+| Pula a abertura que você já pulou uma vez e passa para o próximo episódio sozinho, com aviso manual no último minuto | Todos, menos o Roku |
+| Voltar no vídeo sem esperar. O trecho que já tocou fica guardado enquanto o player está aberto (ligado por padrão no celular, desligado na Android TV) | Android. Windows e Linux sempre |
+| Melhorar imagem. No Windows e no Linux, painel com Upscaler (Anime4K e ArtCNN), Filtros e Desempenho. No Android, os ajustes Desligado, Anime e Filme e o Upscaler SGSR | Android, Windows e Linux (desligado por padrão) |
+| Controles no centro da tela, voltar e avançar 10 segundos e, nas séries, episódio anterior e próximo | Android celular |
+| Prévia em miniatura ao arrastar a barra, Chromecast, Picture in Picture e controle pela tela bloqueada ou pelo fone | Android celular |
+| Teclas Play, Pause e Parar do controle valem nos players de filme e de TV ao vivo | LG, Samsung e Android TV |
+| Download para assistir sem internet e DNS seguro da Cloudflare nos links de vídeo | Android celular |
+| Avisos de início, pausa e fim ao serviço de acompanhamento ligado, e o ponto gravado a cada 5 minutos | Todos |
 
 </details>
 
 <details>
-<summary><b>TV ao vivo</b></summary>
+<summary><b>Legendas e sincronia</b></summary>
 
-- Listas M3U, contas Xtream e addons com canais
-- Guia XMLTV (inclusive compactado em .gz no celular e na LG)
-- Categorias, favoritos, recentes e busca de canal
-- Guia de canais dentro do player, com a lista e a programação por cima do vídeo, e troca de canal pelo CH+ e CH-, com o programa atual na tela
-- Na Android TV, filtros por favoritos, recentes, fonte e grupo, busca por canal ou programa, troca pelo número do canal e o 0 para voltar ao anterior
-- Addons com canais ao vivo entram como fonte, com o nome Addon ao vivo
-- A aba Ao vivo só aparece depois que você cadastra uma fonte
-
-</details>
-
-<details>
-<summary><b>Perfis e família</b></summary>
-
-- Vários perfis, cada um com Minha Lista, histórico, progresso e preferências
-- Perfil infantil que só mostra animação e família e bloqueia título acima de 12 anos
-- PIN dos pais para sair do infantil e mexer em perfis e ajustes
-- TV ao vivo, catálogos de addon e coleções ficam fora do perfil infantil
+| Recurso | Onde vale |
+|---|---|
+| Legenda em 53 idiomas, começando no português do Brasil, com tamanho, fundo e atraso ajustáveis. O app prefere a legenda do vídeo e completa com o OpenSubtitles e com as dos addons | Todos |
+| Legenda forçada automática, ligada por padrão, quando a legenda completa não liga | Todos, menos o Roku |
+| Ajustar sozinho. Compara a legenda de fora com a embutida do MKV e acerta o atraso e a velocidade com um toque, e o ajuste fino à mão tem passo de 0,1 s e Voltar ao tempo original | Todos, menos o Roku |
+| Ajuste salvo para aquela fonte e aquela legenda | Todos, menos o Roku |
 
 </details>
 
 <details>
-<summary><b>Feito para cada tela</b></summary>
+<summary><b>Som de outra fonte e Ajustes de som</b></summary>
 
-- Celular, tablet e Android TV no mesmo APK, com layout próprio para o controle remoto na TV
-- LG webOS e Samsung Tizen em app próprio, leve e sem framework
-- Windows 10 e 11 em app próprio, com a interface da TV e o player mpv
-- Linux x86_64 em app próprio, com a interface do Windows e player libmpv integrado por OpenGL
-- Navegação inteira pelo controle, com foco sempre visível e retorno ao card de onde você saiu
-- Temas Grafite, Azul e Verde e opção de movimento reduzido (TV)
-- Menus Lateral, Superior e Oculto por perfil, na TV e no computador
-- Tamanho da interface (Padrão, Médio e Grande) por perfil na Android TV
-- Medidor de quadros em Configurações, Diagnóstico, para medir o desempenho no próprio aparelho (Android)
+| Recurso | Onde vale |
+|---|---|
+| Som de outra fonte. Assista uma versão ouvindo a dublagem de outra, com a lista separada por addon e plugin, a escolha salva por título e volta ao som original se o link falhar | Todos, menos o Roku |
+| Ajustar sozinho do som, primeiro pelos horários da legenda embutida e, sem legenda, comparando os picos de som | Todos, menos o Roku |
+| Nas TVs, decodificação de AC3, E-AC3, DTS, TrueHD, Opus, Vorbis e FLAC em WebAssembly, com versão em JavaScript puro nas TVs de 2020 | LG e Samsung |
+| Idioma do áudio. O player abre na faixa do idioma escolhido | Todos, menos o Roku |
+| Ajustes de som, com amplificação até 200 por cento, normalização, realce de diálogos, modo noturno e limitador | Todos, menos o Roku |
 
 </details>
+
+<details>
+<summary><b>TV ao vivo e guia</b></summary>
+
+| Recurso | Onde vale |
+|---|---|
+| Listas M3U, contas Xtream e addons com canais (fonte Addon ao vivo). A aba Ao vivo só aparece depois que você cadastra uma fonte | Todos |
+| Guia de programação XMLTV (inclusive .gz no celular e na LG) em grade, com a programação que os addons mandam | Todos, menos o Roku |
+| Guia EPG avulso. Em Adicionar fonte, o endereço de um guia XMLTV põe a programação nos canais das outras fontes | Android |
+| Categorias, favoritos, recentes, busca de canal e filtro por fonte | Todos, menos o Roku |
+| Guia de canais dentro do player, com a lista e a programação por cima do vídeo, CH+ e CH-, número do canal e 0 para voltar ao anterior | Android TV, LG, Samsung, Windows e Linux |
+| Favoritos de canais Xtream e fontes de Ao vivo que vão junto no backup | Todos, menos o Roku |
+
+</details>
+
+<details>
+<summary><b>Perfis, contas e sincronia</b></summary>
+
+| Recurso | Onde vale |
+|---|---|
+| Vários perfis, cada um com Minha Lista, histórico, progresso, preferências, addons, plugins, catálogo, TV ao vivo e debrid próprios | Todos |
+| Copiar de outro perfil ou Usar o mesmo, e foto do perfil da galeria ou do catálogo do Nuvio | Todos (no Roku sem a foto do perfil) |
+| Perfil infantil que só mostra animação e família e bloqueia título acima de 12 anos, com PIN dos pais (o PIN não existe no Roku) | Todos |
+| Contas Stremio e Nuvio por e-mail ou QR code, com Trazer tudo (addons, Minha Lista, progresso, coleções e chaves de debrid) e o painel O que veio | Todos, menos o Roku |
+| Importar todos os perfis da Nuvio, cada um virando um perfil do JOTV | Todos, menos o Roku |
+| Histórico igual nos dois sentidos com Nuvio e Stremio, por perfil e com ligação explícita | Todos, menos o Roku |
+| WeTrakr, MDBList, Simkl e PublicMetaDB, por código de dispositivo, e o Trakt (que depende do cadastro do app no Trakt), trazendo Minha Lista, o que ficou pela metade e os episódios vistos | WeTrakr em Todos, os outros menos o Roku |
+| Boas-vindas em seis passos na primeira abertura, que dá para pular | Todos, menos o Roku |
+
+</details>
+
+<details>
+<summary><b>Backup, aparência e atualização</b></summary>
+
+| Recurso | Onde vale |
+|---|---|
+| Backup JSON que leva addons, fontes ao vivo, catálogo, plugins, layout da Início, favoritos Xtream, Usenet e o resto do perfil, por arquivo ou pela rede local com PIN. Chaves e sessões ficam de fora por padrão | Todos, menos o Roku |
+| Menus Lateral, Superior e Oculto por perfil | Android TV, LG, Samsung, Windows e Linux |
+| Temas Grafite, Azul e Verde, movimento reduzido e Tamanho da interface (Padrão, Médio e Grande, este na Android TV e na Samsung) | Android TV, LG, Samsung, Windows e Linux |
+| Opção de ocultar a aba Addons do menu | Todos, menos o Roku |
+| Aviso de versão nova, com a escolha de deixar para depois. No Roku só avisa, e na LG e na Samsung mostra o QR code para reinstalar pelo mesmo método da instalação | Todos |
+| Atualização pelo próprio app, que baixa e instala a versão nova | Android, Windows e Linux |
+| Medidor de quadros em Configurações, Diagnóstico | Android |
+| Discord Rich Presence, desligado por padrão | Windows e Linux |
+
+</details>
+
+<details>
+<summary><b>O que o Roku não tem</b></summary>
+
+O Roku não roda JavaScript nem motor de torrent. Ficam de fora o P2P sem debrid, os plugins, o trailer do YouTube, o som de outra fonte, a sincronia de legenda, os downloads e o Chromecast. Para torrent use um addon com debrid.
+
+Também não existem no Roku as fileiras Novos episódios e de trailers, a Minha Início, a Descobrir com catálogos de addon, as Coleções, a loja e o QR code de configuração de addon, marcar como assistido nos cartões, pular abertura, legenda forçada automática, o guia XMLTV, os favoritos e a busca de canal, o backup JSON, o PIN dos pais, as contas Nuvio e Stremio, a importação de perfis da Nuvio, o histórico sincronizado, MDBList, Simkl, PublicMetaDB e Trakt (só o WeTrakr), as boas-vindas, ocultar a aba Addons, os menus Lateral, Superior e Oculto e o movimento reduzido.
+
+</details>
+
+## Versões compatíveis
+
+Todos os arquivos ficam na página de **[Releases](../../releases)**. Não precisa compilar nada.
+O Android, a LG, a Samsung e o Windows estão na [release v1.0.36](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.36). O Linux e o Roku têm cada um a sua release, a [linux-v0.2.10](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.10) e a [roku-v1.0.12](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.12). As versões do Linux e do Roku têm numeração própria.
+
+| Aparelho | Arquivo | Versão atual | Sistema mínimo |
+|---|---|---|---|
+| Celular ou tablet Android | `JOTV-v1.0.36.apk` | 1.0.36 | Android 6 ou mais novo |
+| Android TV, Google TV e TV box | `JOTV-v1.0.36.apk` | 1.0.36 | Android TV 6 ou mais novo (APK para ARM e ARM64) |
+| TV LG | `JOTV-webOS-v1.5.53.ipk` | 1.5.53 | webOS 4 ou mais novo, em modo desenvolvedor |
+| TV Samsung | `JOTV-Tizen-v1.3.38.wgt` | 1.3.38 | Tizen 3.0 ou mais novo (TVs de 2017 em diante), em modo desenvolvedor. De 2017 a 2019 abre no modo Tizen Legacy, sem Plugins e P2P |
+| Windows | `JOTV-Windows-v0.2.28-setup.exe` | 0.2.28 | Windows 10 ou 11 de 64 bits |
+| Linux Intel ou AMD de 64 bits | `JOTV-Linux-v0.2.10-x86_64-setup.run` | 0.2.10 | Desktop com X11 ou XWayland. Player e bibliotecas incluídos |
+| Linux ARM64 ou AArch64 | `JOTV-Linux-v0.2.10-aarch64-setup.run` | 0.2.10 | Desktop com X11 ou XWayland. Player e bibliotecas incluídos |
+| Linux Debian ou Ubuntu compatível | `JOTV-Linux-v0.2.10-amd64.deb` ou `JOTV-Linux-v0.2.10-arm64.deb` | 0.2.10 | Bibliotecas da distribuição e X11 ou XWayland |
+| TV ou aparelho Roku | `JOTV-Roku-v1.0.12.zip` | 1.0.12 | Roku OS 9.4 ou mais novo, com o modo desenvolvedor ligado |
+
+Um app nativo para Samsung está em desenvolvimento e ainda não foi publicado.
 
 ## Instalação
 
-Todos os arquivos ficam na página de **[Releases](../../releases)**. Não precisa compilar nada.
-O Android, a LG, a Samsung e o Windows estão na [release v1.0.35](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.35). O Linux e o Roku têm cada um a sua release, a [linux-v0.2.9](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.9) e a [roku-v1.0.12](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.12).
-
-| Aparelho | Arquivo | Precisa de |
-|---|---|---|
-| Celular ou tablet Android | `JOTV-v*.apk` | Android 6 ou mais novo |
-| Android TV e Google TV | `JOTV-v*.apk` | Android TV 6 ou mais novo |
-| TV LG | `JOTV-webOS-v*.ipk` | webOS 4 ou mais novo, em modo desenvolvedor |
-| TV Samsung | `JOTV-Tizen-v*.wgt` | Tizen 3.0 ou mais novo (TVs de 2017 em diante), em modo desenvolvedor. De 2017 a 2019 abre no modo Tizen Legacy, sem Plugins e P2P |
-| Computador | `JOTV-Windows-v*-setup.exe` | Windows 10 ou 11 de 64 bits |
-| Linux Intel ou AMD de 64 bits | `JOTV-Linux-v*-x86_64-setup.run` | Desktop com X11 ou XWayland. Player e bibliotecas incluídos |
-| Linux ARM64 ou AArch64 | `JOTV-Linux-v*-aarch64-setup.run` | Desktop com X11 ou XWayland. Player e bibliotecas incluídos |
-| Linux Debian ou Ubuntu compatível | `JOTV-Linux-v*-amd64.deb` ou `JOTV-Linux-v*-arm64.deb` | Bibliotecas da distribuição e X11 ou XWayland |
-| TV ou aparelho Roku | `JOTV-Roku-v*.zip` | Roku com o modo desenvolvedor ligado |
+Escolha o seu aparelho e siga os passos.
 
 <details>
 <summary><b>Celular ou tablet Android</b></summary>
@@ -772,18 +911,40 @@ renove a sessão (o IP e a frase podem mudar).
 <details>
 <summary><b>TV Samsung (Tizen)</b></summary>
 
+O `.wgt` da release sai assinado com um certificado de desenvolvedor do Tizen. No emulador de TV Samsung (Tizen 10)
+esse arquivo foi recusado com o erro `Check certificate error` e só instalou depois de reassinado com um certificado
+Samsung que conhece a TV. Também ali o `sdb install` não mostrou o motivo da falha, e quem instalou foi o `tizen install`.
+Se a sua TV já aceita o arquivo como veio, pule os passos 4 a 6 e instale direto pelo passo 7. Se aparecer
+`Check certificate error`, faça o caminho completo.
+
 1. Na TV, abra a área de Apps, digite **1 2 3 4 5** no controle e ligue o modo desenvolvedor com o IP do seu computador. Reinicie a TV.
-2. No computador, instale o [Tizen Studio](https://samsungtizenos.com/tools-download/) (o instalador de linha de comando basta). Ele traz o `sdb`.
-3. Conecte e instale.
+2. No computador, instale o [Tizen Studio](https://samsungtizenos.com/tools-download/) (o instalador de linha de comando basta, mas o Certificate Manager precisa da interface). Ele traz o `sdb` e o `tizen`.
+3. Conecte à TV.
    ```sh
    sdb connect <ip-da-tv>:26101
-   sdb install JOTV-Tizen-v<versão>.wgt
    ```
+4. Veja o **DUID** da TV, o identificador que o certificado precisa conter. No Device Manager do Tizen Studio ele aparece ao lado da TV, ou pelo terminal.
+   ```sh
+   sdb shell 0 getduid
+   ```
+5. Crie o certificado Samsung. No Tizen Studio, abra o **Certificate Manager**, instale a extensão **Samsung Certificate Extension** se ela ainda não estiver, crie um perfil de certificado, escolha **Samsung**, o tipo **TV**, entre com a sua conta Samsung e informe o DUID da TV do passo 4. Guarde o nome do perfil criado.
+6. Reassine o arquivo baixado com esse perfil.
+   ```sh
+   tizen package -t wgt -s <perfil> -- JOTV-Tizen-v<versão>.wgt
+   ```
+7. Instale na TV. O `<nome-da-tv>` é o nome que aparece na lista do `sdb devices`.
+   ```sh
+   tizen install -n JOTV-Tizen-v<versão>.wgt -t <nome-da-tv>
+   ```
+8. Abra o JOTV pela área de Apps da TV.
 
-O `.wgt` sai assinado com certificado de desenvolvedor, o que basta para uso pessoal em modo
-desenvolvedor. Ele não serve para a loja da Samsung.
+A cada versão nova, baixe o `.wgt` novo e repita só os passos 6 e 7 com o mesmo perfil, sem desinstalar.
 
-O mesmo arquivo serve para qualquer TV com Tizen 3.0 ou mais novo. Em TVs de 2017 a 2019 (Tizen 3.0, 4.0 e 5.0)
+Cada pessoa usa o próprio certificado, com a própria conta Samsung e o DUID da própria TV. O certificado só vale para as TVs cujo DUID foi incluído nele.
+Trocar de certificado depois obriga a **desinstalar o app antes** de instalar com o novo, e isso apaga os dados do JOTV na TV. Faça o backup em Configurações antes de trocar.
+O arquivo não serve para a loja da Samsung.
+
+O mesmo arquivo serve para qualquer TV com Tizen 3.0 ou mais nova. Em TVs de 2017 a 2019 (Tizen 3.0, 4.0 e 5.0)
 ele abre no modo **Tizen Legacy**, sem Plugins e sem P2P. Em TVs de 2020 em diante abre no modo completo.
 A TV de 2016 (Tizen 2.4) não é atendida.
 
@@ -792,7 +953,7 @@ A TV de 2016 (Tizen 2.4) não é atendida.
 <details>
 <summary><b>Windows</b></summary>
 
-1. Baixe o `JOTV-Windows-v<versão>-setup.exe` da [release v1.0.35](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.35) e abra.
+1. Baixe o `JOTV-Windows-v<versão>-setup.exe` da [release v1.0.36](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.36) e abra.
 2. O instalador não tem assinatura digital paga, então o Windows pode avisar que protegeu o computador. Clique em **Mais informações** e depois em **Executar assim mesmo**.
 3. O JOTV abre em tela cheia. F11 ou Alt+Enter alternam a tela cheia, e o mouse no topo da tela mostra os botões de sair da tela cheia, minimizar e fechar.
 
@@ -801,10 +962,10 @@ A TV de 2016 (Tizen 2.4) não é atendida.
 <details>
 <summary><b>Linux</b></summary>
 
-Na [release Linux 0.2.9](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.9), escolha o instalador completo do processador.
+Na [release Linux 0.2.10](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.10), escolha o instalador completo do processador.
 
-- [Intel ou AMD de 64 bits](https://github.com/LucasR0cha/JOTV-Android/releases/download/linux-v0.2.9/JOTV-Linux-v0.2.9-x86_64-setup.run)
-- [ARM64 ou AArch64](https://github.com/LucasR0cha/JOTV-Android/releases/download/linux-v0.2.9/JOTV-Linux-v0.2.9-aarch64-setup.run)
+- [Intel ou AMD de 64 bits](https://github.com/LucasR0cha/JOTV-Android/releases/download/linux-v0.2.10/JOTV-Linux-v0.2.10-x86_64-setup.run)
+- [ARM64 ou AArch64](https://github.com/LucasR0cha/JOTV-Android/releases/download/linux-v0.2.10/JOTV-Linux-v0.2.10-aarch64-setup.run)
 
 1. Feche o JOTV. Nas propriedades do arquivo, habilite a permissão de execução.
 2. Abra o instalador e escolha **Instalar e abrir**. A instalação vale para a conta atual e dispensa senha de administrador.
@@ -813,7 +974,7 @@ Na [release Linux 0.2.9](https://github.com/LucasR0cha/JOTV-Android/releases/tag
 Se o arquivo abrir como texto, execute na pasta do download. Esse comando dispensa marcar a permissão de execução.
 
 ```sh
-sh ./JOTV-Linux-v0.2.9-x86_64-setup.run
+sh ./JOTV-Linux-v0.2.10-x86_64-setup.run
 ```
 
 No ARM64, troque pelo nome do arquivo AArch64. Player, codecs, fontes, WebKitGTK e bibliotecas já vêm no pacote.
@@ -822,8 +983,8 @@ Não é necessário FUSE nem instalar manualmente as dependências do aplicativo
 Quem usa AppImage deve executar o novo instalador uma vez. Perfis e configurações são preservados.
 O menu do atalho oferece **Desinstalar JOTV**, mantendo os dados da conta. Faça um backup nas Configurações antes de trocar de aparelho.
 
-Os pacotes [amd64.deb](https://github.com/LucasR0cha/JOTV-Android/releases/download/linux-v0.2.9/JOTV-Linux-v0.2.9-amd64.deb)
-e [arm64.deb](https://github.com/LucasR0cha/JOTV-Android/releases/download/linux-v0.2.9/JOTV-Linux-v0.2.9-arm64.deb)
+Os pacotes [amd64.deb](https://github.com/LucasR0cha/JOTV-Android/releases/download/linux-v0.2.10/JOTV-Linux-v0.2.10-amd64.deb)
+e [arm64.deb](https://github.com/LucasR0cha/JOTV-Android/releases/download/linux-v0.2.10/JOTV-Linux-v0.2.10-arm64.deb)
 também estão disponíveis para Debian, Ubuntu e compatíveis. Eles usam as bibliotecas da distribuição.
 As versões Linux têm numeração independente das outras plataformas.
 
