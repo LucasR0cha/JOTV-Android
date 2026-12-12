@@ -189,6 +189,7 @@ class AppBackupRepository @Inject constructor(
             put("theme", app.theme.key)
             put("menuStyle", app.menu.key)
             put("uiSize", app.uiSize.key)
+            put("menuAddons", prefs.menuAddons)
         })
 
         if (includeSecrets) {
@@ -423,6 +424,7 @@ class AppBackupRepository @Inject constructor(
                     if (p.has("theme")) prefs.appearance = prefs.appearance.copy(theme = com.joabtv.app.data.local.AppTheme.fromKey(p.optString("theme")))
                     if (p.has("menuStyle")) prefs.appearance = prefs.appearance.copy(menu = com.joabtv.app.data.local.MenuStyle.fromKey(p.optString("menuStyle")))
                     if (p.has("uiSize")) prefs.appearance = prefs.appearance.copy(uiSize = com.joabtv.app.data.local.InterfaceSize.fromKey(p.optString("uiSize")))
+                    if (p.has("menuAddons")) prefs.menuAddons = p.optBoolean("menuAddons", true)
                 }
 
                 var secretsRestored = false

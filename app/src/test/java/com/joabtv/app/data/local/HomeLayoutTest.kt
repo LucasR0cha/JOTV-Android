@@ -181,4 +181,28 @@ class HomeLayoutTest {
         assertTrue(old.home)
         assertTrue(old.extra.isEmpty())
     }
+
+    @Test
+    fun `layout do backup do computador vira o daqui na mesma ordem`() {
+        val top = ref(a, "top")
+        // Como o webOS, o Tizen e o computador gravam. "popular" não tem par aqui.
+        val raw = """[{"k":"cat:${top.key}","e":true,"t":"Meus tops"},{"k":"cw","e":true},{"k":"popular","e":true},
+            {"k":"cat:$b|series|semnome","e":false},{"k":"rec","e":false},{"k":"col:c1","e":true},{"k":"genres","e":true}]"""
+        val out = HomeLayout.fromBackup(raw, listOf(top))!!
+        assertEquals(listOf(top.key, SystemRow.CONTINUE.key, "$b|series|semnome", SystemRow.RECOMMENDED.key, "col:c1", SystemRow.GENRES.key), out.map { it.key })
+        assertEquals("Meus tops", out[0].title)
+        assertEquals(top, out[0].ref)
+        // Sem o catálogo no backup a chave basta, e o nome vem do manifest depois.
+        assertEquals(HomeCatalogRef(b, "series", "semnome", "", ""), out[2].ref)
+        assertFalse(out[2].enabled)
+        assertFalse(out[3].enabled)
+    }
+
+    @Test
+    fun `layout do backup do Android continua igual e o que nao se aproveita nao apaga a Inicio`() {
+        val saved = listOf(HomeRowPref(SystemRow.TRAILERS.key, false, "Trailers"), HomeRowPref(ref(a, "top").key, true, "", ref(a, "top")))
+        assertEquals(saved, HomeLayout.fromBackup(HomeLayout.encode(saved), emptyList()))
+        assertNull(HomeLayout.fromBackup("""[{"k":"popular","e":true},{"k":"cat:sem-barra"}]""", emptyList()))
+        assertNull(HomeLayout.fromBackup("nada", emptyList()))
+    }
 }

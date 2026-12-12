@@ -29,7 +29,13 @@ import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -130,6 +136,7 @@ private fun TvDetailScreenBody(
     var trailer by remember { mutableStateOf<YoutubeTrailer.TrailerStream?>(null) }
     var trailerFrame by remember { mutableStateOf(false) }
     var trailerBusy by remember { mutableStateOf(false) }
+    var synopsisOpen by remember(item.tmdbId) { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize().background(Background)) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -168,10 +175,34 @@ private fun TvDetailScreenBody(
                                         color = Accent, fontSize = 1.rs,
                                     )
                                 }
+                                // Sinopse cortada em 3 linhas recebe foco (seta para cima a partir dos botões) e o OK abre o
+                                // texto inteiro no painel lateral. O anel é desenhado por fora do texto, então nada pula de lugar.
+                                var synopsisCut by remember(overview) { mutableStateOf(false) }
+                                var synopsisFocused by remember { mutableStateOf(false) }
+                                val ringX = 0.8.r
+                                val ringY = 0.5.r
+                                val ringW = 0.2.r
+                                val ringR = 1.r
                                 Text(
                                     overview.ifBlank { if (state.isLoading) "" else "Sem sinopse disponível." },
-                                    color = TextSecondary, fontSize = 1.2.rs, lineHeight = 1.9.rs, maxLines = 3,
-                                    overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.r).widthIn(max = 56.r),
+                                    color = if (synopsisFocused) TextPrimary else TextSecondary,
+                                    fontSize = 1.2.rs, lineHeight = 1.9.rs, maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                    onTextLayout = { synopsisCut = overview.isNotBlank() && it.hasVisualOverflow },
+                                    modifier = Modifier.padding(top = 1.r).widthIn(max = 56.r)
+                                        .drawBehind {
+                                            if (!synopsisFocused) return@drawBehind
+                                            val dx = ringX.toPx()
+                                            val dy = ringY.toPx()
+                                            val corner = CornerRadius(ringR.toPx())
+                                            val at = Offset(-dx, -dy)
+                                            val box = Size(size.width + dx * 2, size.height + dy * 2)
+                                            drawRoundRect(Color.White.copy(alpha = .06f), at, box, corner)
+                                            drawRoundRect(Color.White, at, box, corner, style = Stroke(ringW.toPx()))
+                                        }
+                                        .onFocusChanged { synopsisFocused = it.isFocused }
+                                        .focusProperties { canFocus = synopsisCut }
+                                        .tvClick({ synopsisOpen = true }, enabled = synopsisCut),
                                 )
                                 // Botões (.detail-actions)
                                 // Rola de lado quando os botões passam da largura (série com Trailer, Próximo seriado e Calendário).
@@ -350,6 +381,13 @@ private fun TvDetailScreenBody(
                     state.episodeStremioStreams.isEmpty() -> Text("Nenhum addon tem este episódio.", color = TextTertiary, fontSize = 1.rs)
                 }
             }
+        }
+
+        // Sinopse inteira no mesmo painel lateral das fontes. Voltar fecha.
+        // ponytail: o painel rola com verticalScroll, mas sem nada focável dentro o controle não rola o texto. Sinopse
+        // do TMDB cabe folgada em 42 rem de largura na altura da tela. Se aparecer texto maior, tornar o texto focável.
+        if (synopsisOpen) TvSourcePanel(title = title, sub = "Sinopse", onDismiss = { synopsisOpen = false }) {
+            Text(overview, color = TextSecondary, fontSize = 1.2.rs, lineHeight = 1.9.rs)
         }
 
         state.personName?.let { person ->

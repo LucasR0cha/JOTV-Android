@@ -50,7 +50,8 @@ class LiveTvViewModel @Inject constructor(private val repo: LiveTvRepository) : 
 
     val view: StateFlow<View> = combine(repo.state, filter, query, clock, sourceId) { st, f, q, now, selectedSource ->
         val favs = st.favorites
-        val sources = st.sources.filter { it.enabled }
+        // Guia EPG avulso não tem canais, então não vira chip de fonte.
+        val sources = st.sources.filter { it.enabled && it.type != com.joabtv.app.data.live.LiveSourceType.EPG }
         val activeSource = selectedSource.takeIf { id -> sources.any { it.id == id } }.orEmpty()
         val channels = st.channels.filter { activeSource.isBlank() || it.sourceId == activeSource }
         val byId = channels.associateBy { it.id }
@@ -157,6 +158,29 @@ class LiveSourcesViewModel @Inject constructor(private val repo: LiveTvRepositor
                 if (n == 0) it.copy(busy = null, error = "A lista não trouxe canais. Confira o endereço.")
                 else it.copy(busy = null, message = "$n canais de ${s.name}")
             }
+        }
+    }
+
+    /**
+     * Guia EPG avulso. O refresh sem forçar baixa só o guia novo (a assinatura do guia muda com o endereço) e reaproveita os
+     * canais em arquivo. O guia fica salvo de qualquer jeito, então a resposta é sempre mensagem (limpa o formulário), com a
+     * cobertura de programação dos canais.
+     */
+    fun addEpg(name: String, url: String) {
+        if (_ui.value.busy != null) return
+        if (!url.trim().startsWith("http", true)) { _ui.update { it.copy(error = "Cole o endereço do guia (http ou https)") }; return }
+        _ui.update { it.copy(busy = "epg", error = null, message = null) }
+        viewModelScope.launch {
+            val s = repo.addEpg(name, url)
+            repo.refresh(false)
+            val st = repo.state.value
+            val covered = st.channels.count { it.id in st.epg }
+            val text = when {
+                st.channels.isEmpty() -> "Guia ${s.name} salvo. A programação aparece quando houver canais de uma lista, conta ou addon"
+                covered == 0 -> "Guia ${s.name} salvo, mas nenhum canal bateu pelo id ou pelo nome. Confira o endereço do guia"
+                else -> "Guia ${s.name} salvo. $covered de ${st.channels.size} canais têm programação"
+            }
+            _ui.update { it.copy(busy = null, message = text) }
         }
     }
 

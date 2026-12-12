@@ -100,9 +100,12 @@ object PlayCache {
 
     fun log(line: String) { Log.i(TAG, line) }
 
-    /** Chave da tela. Sem escolha salva vale desligada, porque a porta de desempenho do contrato reprovou no AVD de TV. */
+    /**
+     * Chave da tela. Sem escolha salva vale ligada no celular, pedido do dono em 12/12, e desligada na TV, porque a porta de
+     * desempenho do contrato reprovou no AVD de TV.
+     */
     fun enabled(context: Context, tv: Boolean): Boolean =
-        com.joabtv.app.data.local.PlatformPrefs.playCacheOf(context) ?: false
+        com.joabtv.app.data.local.PlatformPrefs.playCacheOf(context) ?: !tv
 
     /**
      * Abre o cache da sessão. O resultado é guardado fora da tela, então sair do player no meio não perde a instância.

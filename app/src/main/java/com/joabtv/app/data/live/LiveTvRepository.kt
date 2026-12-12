@@ -53,7 +53,8 @@ class LiveTvRepository @Inject constructor(
         /** Aba "Ao vivo" na barra de baixo. */
         val showInBar: Boolean = true,
     ) {
-        val hasSources get() = sources.isNotEmpty()
+        /** Alguma fonte com canais. Só um guia EPG avulso não conta. */
+        val hasSources get() = sources.any { it.type != LiveSourceType.EPG }
     }
 
     private val prefs = context.getSharedPreferences("joabtv_live", Context.MODE_PRIVATE)
@@ -73,6 +74,8 @@ class LiveTvRepository @Inject constructor(
     private var discoveredAt = 0L
     /** Hora da última atualização da grade de eventos de cada fonte de addon (vem do arquivo de canais). */
     private val eventsAtBySource = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    /** Canais cuja programação veio do próprio addon. O XMLTV não grava por cima deles (ver XmltvParser.fill). */
+    private val addonGuided: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     private val guideTimes = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val guidePending = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
     private val guidePermits = kotlinx.coroutines.sync.Semaphore(4)
@@ -112,6 +115,7 @@ class LiveTvRepository @Inject constructor(
         platformPrefs.onProfileDataChanged {
             val sources = readSources()
             addonSignature = ""
+            addonGuided.clear()
             _state.value = State(
                 sources = sources,
                 channels = sources.filter { it.enabled }.flatMap { readChannels(it.id)?.first.orEmpty() },
@@ -149,6 +153,15 @@ class LiveTvRepository @Inject constructor(
 
     fun addM3u(name: String, url: String, epgUrl: String): LiveSource {
         val src = LiveSource(newId(), name.trim().ifBlank { hostOf(url) }, LiveSourceType.M3U, url = url.trim(), epgUrl = epgUrl.trim())
+        writeSources(_state.value.sources + src)
+        return src
+    }
+
+    /** Guia EPG avulso (XMLTV). Vale para os canais de todas as fontes, inclusive os de addon que não têm guia próprio. */
+    fun addEpg(name: String, url: String): LiveSource {
+        // O mesmo endereço de novo devolve o guia que já existe, sem repetir.
+        _state.value.sources.firstOrNull { it.type == LiveSourceType.EPG && it.url.equals(url.trim(), true) }?.let { return it }
+        val src = LiveSource(newId(), name.trim().ifBlank { hostOf(url) }, LiveSourceType.EPG, url = url.trim())
         writeSources(_state.value.sources + src)
         return src
     }
@@ -299,6 +312,7 @@ class LiveTvRepository @Inject constructor(
                 nativeOk[source.id] = got.isNotEmpty()
                 if (got.isEmpty()) { nativeAt[source.id] = System.currentTimeMillis() - NATIVE_TTL + 60_000L; return@launch }
                 val merged = got.mapValues { (_, list) -> list.sortedBy { it.start }.distinctBy { it.start } }
+                addonGuided += merged.keys
                 _state.update { it.copy(epg = it.epg + merged) }
             } finally { nativePending.remove(source.id) }
         }
@@ -316,6 +330,8 @@ class LiveTvRepository @Inject constructor(
                 ?.let { it to listOf("${s.server}/xmltv.php?username=${enc(s.user)}&password=${enc(s.pass)}") }
         }
         LiveSourceType.ADDON -> fetchAddonChannels(s).takeIf { it.isNotEmpty() }?.let { it to emptyList() }
+        // Sem canais de propósito. Nulo aqui contaria como fonte com erro.
+        LiveSourceType.EPG -> emptyList<LiveChannel>() to listOf(s.url)
     }
 
     /**
@@ -362,7 +378,10 @@ class LiveTvRepository @Inject constructor(
                             if (p.isNotEmpty()) put("${source.id}:${meta.optString("id")}", p)
                         }
                     }
-                    if (programs.isNotEmpty()) _state.update { it.copy(epg = it.epg + programs) }
+                    if (programs.isNotEmpty()) {
+                        addonGuided += programs.keys
+                        _state.update { it.copy(epg = it.epg + programs) }
+                    }
                     val added = channels.count { it.id !in out }
                     channels.forEach { if (out.size < 10000 && it.id !in out) out[it.id] = it }
                     val count = response.optJSONArray("metas")?.length() ?: 0
@@ -403,7 +422,7 @@ class LiveTvRepository @Inject constructor(
         val sig = (urls.sorted().joinToString("|") + channels.size).hashCode().toString()
         val cached = readEpg()
         if (!force && cached != null && cached.second == sig && System.currentTimeMillis() - cached.third < TTL) {
-            _state.update { it.copy(epg = it.epg + cached.first) }
+            _state.update { it.copy(epg = XmltvParser.fill(it.epg, cached.first, addonGuided)) }
             return
         }
         _state.update { it.copy(epgLoading = true) }
@@ -428,7 +447,7 @@ class LiveTvRepository @Inject constructor(
             }
         }
         if (merged.isNotEmpty()) writeEpg(merged, sig)
-        _state.update { it.copy(epg = it.epg + (if (merged.isNotEmpty()) merged else cached?.first.orEmpty()), epgLoading = false) }
+        _state.update { it.copy(epg = XmltvParser.fill(it.epg, if (merged.isNotEmpty()) merged else cached?.first.orEmpty(), addonGuided), epgLoading = false) }
     }
 
     fun channel(id: String): LiveChannel? = _state.value.channels.firstOrNull { it.id == id }
@@ -468,7 +487,10 @@ class LiveTvRepository @Inject constructor(
                     guideTimes[id] = System.currentTimeMillis() - if (meta == null) 270000L else 0L
                     if (meta != null) {
                         val programs = LiveAddonParser.programs(meta)
-                        if (programs.isNotEmpty()) _state.update { it.copy(epg = it.epg + (id to programs)) }
+                        if (programs.isNotEmpty()) {
+                            addonGuided += id
+                            _state.update { it.copy(epg = it.epg + (id to programs)) }
+                        }
                         // Canal sem logo no catálogo, e o meta dele traz um (logo, poster, ícone ou fundo).
                         if (channel.logo.isBlank()) LiveAddonParser.image(meta).takeIf { it.isNotEmpty() }?.let { addLogo(id, it) }
                     }
@@ -513,18 +535,33 @@ class LiveTvRepository @Inject constructor(
     /** Restaura no perfil ativo. Fonte que já existe (mesmo endereço) fica como está. Devolve quantas entraram. */
     fun importBackupJson(o: JSONObject): Int {
         val cur = _state.value.sources
-        val have = cur.map { (it.url + "|" + it.server + "|" + it.user).lowercase() }.toHashSet()
+        val keyOf = { s: LiveSource -> (s.url + "|" + s.server + "|" + s.user).lowercase() }
+        val byKey = cur.associateByTo(HashMap(), keyOf)
+        val used = cur.mapTo(HashSet()) { it.id }
+        // O id do canal começa pelo id da fonte, então a fonte mantém o id do backup (como no webOS) e o favorito
+        // continua apontando para ela. Fonte que já existe aqui ou id ocupado troca o começo dos favoritos.
+        val idMap = HashMap<String, String>()
         val incoming = o.optJSONArray("sources") ?: JSONArray()
         val added = (0 until incoming.length()).mapNotNull { i ->
             val s = incoming.optJSONObject(i) ?: return@mapNotNull null
-            val type = runCatching { LiveSourceType.valueOf(s.optString("type")) }.getOrNull()?.takeIf { it != LiveSourceType.ADDON } ?: return@mapNotNull null
-            val src = LiveSource(newId() + i, s.optString("name"), type, s.optString("url"), s.optString("server"), s.optString("user"), s.optString("pass"), s.optString("epg"), s.optBoolean("on", true))
+            val type = runCatching { LiveSourceType.valueOf(s.optString("type").uppercase()) }.getOrNull()?.takeIf { it != LiveSourceType.ADDON } ?: return@mapNotNull null
+            val wanted = s.optString("id").trim().takeIf { it.length in 1..40 && it.all { c -> c.isLetterOrDigit() || c == '-' || c == '_' } }
+            val src = LiveSource(wanted ?: (newId() + i), s.optString("name"), type, s.optString("url"), s.optString("server"), s.optString("user"), s.optString("pass"), s.optString("epg"), s.optBoolean("on", true))
             if (src.url.isBlank() && src.server.isBlank()) return@mapNotNull null
-            src.takeIf { have.add((it.url + "|" + it.server + "|" + it.user).lowercase()) }
+            byKey[keyOf(src)]?.let { same -> wanted?.let { idMap[it] = same.id }; return@mapNotNull null }
+            var id = src.id
+            while (id in used) id += "x"
+            used += id
+            wanted?.let { idMap[it] = id }
+            src.copy(id = id).also { byKey[keyOf(it)] = it }
         }
         if (added.isNotEmpty()) writeSources(cur + added)
         o.optJSONArray("favorites")?.let { f ->
-            val fav = _state.value.favorites + (0 until f.length()).map { f.optString(it) }.filter { it.isNotBlank() }
+            val incomingFav = (0 until f.length()).map { f.optString(it) }.filter { it.isNotBlank() && it.length <= 200 }.map { id ->
+                val src = id.substringBefore(':', "")
+                idMap[src]?.let { it + id.substring(src.length) } ?: id
+            }
+            val fav = _state.value.favorites + incomingFav
             prefs.edit().putStringSet(k("favorites"), fav).apply()
             _state.update { it.copy(favorites = fav) }
         }

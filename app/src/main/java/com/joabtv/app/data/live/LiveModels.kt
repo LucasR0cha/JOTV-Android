@@ -1,10 +1,11 @@
 package com.joabtv.app.data.live
 
 /** De onde vêm os canais. */
-enum class LiveSourceType { M3U, XTREAM, ADDON }
+enum class LiveSourceType { M3U, XTREAM, ADDON, EPG }
 
 /**
  * Fonte de TV ao vivo. Lista M3U usa [url]. Conta Xtream usa [server], [user] e [pass].
+ * Guia EPG avulso usa [url] (XMLTV) e não traz canais, só a programação dos canais das outras fontes.
  * [epgUrl] é o guia XMLTV extra (opcional, a lista e o Xtream já trazem o deles).
  */
 data class LiveSource(

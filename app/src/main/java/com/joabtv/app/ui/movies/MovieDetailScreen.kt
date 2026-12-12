@@ -2,6 +2,7 @@ package com.joabtv.app.ui.movies
 
 import androidx.compose.ui.focus.focusProperties
 import kotlin.math.roundToInt
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -471,14 +472,23 @@ fun MovieDetailScreen(
                 ) {
                     // Sinopse curta ACIMA do botão Assistir (séries; filmes também têm SINOPSE abaixo).
                     if (isSeries && overview.isNotBlank()) {
+                        // Cortada em 4 linhas, um toque mostra o texto inteiro e outro volta. Sem corte não há toque.
+                        var synopsisOpen by remember(overview) { mutableStateOf(false) }
+                        var synopsisCut by remember(overview) { mutableStateOf(false) }
                         Text(
                             overview,
                             fontSize = 15.sp,
                             color = TextSecondary,
                             lineHeight = 23.sp,
-                            maxLines = 4,
+                            maxLines = if (synopsisOpen) Int.MAX_VALUE else 4,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(bottom = 14.dp),
+                            onTextLayout = { if (!synopsisOpen) synopsisCut = it.hasVisualOverflow },
+                            modifier = Modifier
+                                .padding(bottom = 14.dp)
+                                .animateContentSize()
+                                .clickable(enabled = synopsisCut || synopsisOpen, onClickLabel = if (synopsisOpen) "Mostrar menos" else "Ler sinopse inteira") {
+                                    synopsisOpen = !synopsisOpen
+                                },
                         )
                     }
                     // Primary action row: Assistir (CTA branco) + glass actions

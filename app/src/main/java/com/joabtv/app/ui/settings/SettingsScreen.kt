@@ -414,9 +414,10 @@ fun SettingsScreen(
                     trailing = { Switch(checked = debridCachedOnly, onCheckedChange = { viewModel.setDebridCachedOnly(it) }, modifier = Modifier.focusProperties { canFocus = false }) },
                     onClick = { viewModel.setDebridCachedOnly(!debridCachedOnly) },
                 )
-                // Cache da sessão do player. Sem escolha salva vale desligado. O espaço é lido ao abrir a tela.
+                // Cache da sessão do player. Sem escolha salva vale ligado no celular e desligado na TV, igual ao PlayCache.enabled.
+                // O espaço é lido ao abrir a tela.
                 val playCacheSaved by viewModel.playCache.collectAsStateWithLifecycle()
-                val playCacheOn = playCacheSaved ?: false
+                val playCacheOn = playCacheSaved ?: !isTv
                 val playCacheRoom = remember { com.joabtv.app.ui.common.playCacheBytes(runCatching { ctx.cacheDir.usableSpace }.getOrDefault(-1L)) > 0 }
                 com.joabtv.app.ui.common.SettingsRow(
                     icon = Icons.Default.Replay,

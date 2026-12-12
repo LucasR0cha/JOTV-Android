@@ -1126,7 +1126,8 @@ class PlatformPrefs @Inject constructor(
     }.getOrDefault(org.json.JSONArray())
 
     fun importHomeLayoutJson(arr: org.json.JSONArray) {
-        val decoded = HomeLayout.decode(arr.toString()) ?: return
+        // Aceita o layout do computador e das TVs. O homeCatalogs do backup já entrou antes e dá o nome das fileiras de addon.
+        val decoded = HomeLayout.fromBackup(arr.toString(), readHomeCatalogs()) ?: return
         saveLayout(decoded)
     }
 

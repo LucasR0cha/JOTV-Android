@@ -32,7 +32,8 @@ import com.joabtv.app.ui.common.JoabButton
 import com.joabtv.app.ui.common.topInsetsPadding
 import com.joabtv.app.ui.theme.*
 
-/** Fontes da TV ao vivo. Listas M3U, contas Xtream, guia extra e a aba na barra. */
+/** Fontes da TV ao vivo. Listas M3U, contas Xtream, guia EPG avulso e a aba na barra. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LiveSourcesScreen(onBack: () -> Unit, viewModel: LiveSourcesViewModel = hiltViewModel()) {
     val st by viewModel.state.collectAsStateWithLifecycle()
@@ -42,13 +43,14 @@ fun LiveSourcesScreen(onBack: () -> Unit, viewModel: LiveSourcesViewModel = hilt
     var name by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
     var epg by remember { mutableStateOf("") }
+    var guide by remember { mutableStateOf("") }
     var server by remember { mutableStateOf("") }
     var user by remember { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
     var confirmRemove by remember { mutableStateOf<String?>(null) }
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     // Deu certo, limpa o formulário e fecha o teclado.
-    LaunchedEffect(ui.message) { if (ui.message != null) { name = ""; url = ""; epg = ""; server = ""; user = ""; pass = ""; focus.clearFocus() } }
+    LaunchedEffect(ui.message) { if (ui.message != null) { name = ""; url = ""; epg = ""; guide = ""; server = ""; user = ""; pass = ""; focus.clearFocus() } }
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = Accent, unfocusedBorderColor = Border,
         focusedTextColor = TextPrimary, unfocusedTextColor = TextPrimary, cursorColor = Accent,
@@ -106,8 +108,12 @@ fun LiveSourcesScreen(onBack: () -> Unit, viewModel: LiveSourcesViewModel = hilt
                             Column(Modifier.weight(1f)) {
                                 Text(s.name, color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
                                 val parts = listOfNotNull(
-                                    when (s.type) { LiveSourceType.M3U -> "Lista M3U"; LiveSourceType.XTREAM -> "Xtream"; LiveSourceType.ADDON -> "Addon ao vivo" },
-                                    if (s.enabled) "$count canais" else "Desligada",
+                                    when (s.type) { LiveSourceType.M3U -> "Lista M3U"; LiveSourceType.XTREAM -> "Xtream"; LiveSourceType.ADDON -> "Addon ao vivo"; LiveSourceType.EPG -> "Guia EPG" },
+                                    when {
+                                        !s.enabled -> if (s.type == LiveSourceType.EPG) "Desligado" else "Desligada"
+                                        s.type == LiveSourceType.EPG -> "Programação para os canais das outras fontes"
+                                        else -> "$count canais"
+                                    },
                                     acc?.let { a -> if (a.expiresAt > 0) "vence em ${date(a.expiresAt)}" else a.status.ifBlank { null } },
                                 )
                                 Text(parts.joinToString(" · "), color = TextTertiary, fontSize = 13.sp)
@@ -140,12 +146,28 @@ fun LiveSourcesScreen(onBack: () -> Unit, viewModel: LiveSourcesViewModel = hilt
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(BackgroundCard2).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Três escolhas quebram linha em celular estreito.
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         com.joabtv.app.ui.common.FilterChipPill("Lista M3U", kind == LiveSourceType.M3U, { kind = LiveSourceType.M3U })
                         com.joabtv.app.ui.common.FilterChipPill("Conta Xtream", kind == LiveSourceType.XTREAM, { kind = LiveSourceType.XTREAM })
+                        com.joabtv.app.ui.common.FilterChipPill("Guia EPG", kind == LiveSourceType.EPG, { kind = LiveSourceType.EPG })
                     }
                     OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Nome (opcional)") }, modifier = Modifier.fillMaxWidth(), colors = fieldColors)
-                    if (kind == LiveSourceType.M3U) {
+                    if (kind == LiveSourceType.EPG) {
+                        OutlinedTextField(
+                            guide, { guide = it.trim() }, singleLine = true, label = { Text("Endereço do guia (XMLTV)") },
+                            placeholder = { Text("https://exemplo.com/guia.xml.gz") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false), modifier = Modifier.fillMaxWidth(), colors = fieldColors,
+                        )
+                        Text(
+                            "Vale para os canais de todas as fontes, pelo id do guia ou pelo nome. Canal de addon que já tem programação própria continua com a dele.",
+                            color = TextTertiary, fontSize = 12.sp, lineHeight = 17.sp,
+                        )
+                        JoabButton(
+                            "Adicionar guia", { viewModel.addEpg(name, guide) }, tone = ButtonTone.PRIMARY,
+                            busy = ui.busy == "epg", busyLabel = "Carregando o guia…", enabled = (ui.busy == null || ui.busy == "epg") && guide.startsWith("http", true), compact = true,
+                        )
+                    } else if (kind == LiveSourceType.M3U) {
                         OutlinedTextField(
                             url, { url = it.trim() }, singleLine = true, label = { Text("Endereço da lista (.m3u)") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false), modifier = Modifier.fillMaxWidth(), colors = fieldColors,

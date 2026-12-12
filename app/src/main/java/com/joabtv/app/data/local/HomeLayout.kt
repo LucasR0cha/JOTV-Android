@@ -218,6 +218,34 @@ object HomeLayout {
         return arr.toString()
     }
 
+    /** Fileiras fixas como o webOS, o Tizen e o computador gravam ("popular" não existe aqui e cai). */
+    private val WEB_KEYS = mapOf(
+        "cw" to SystemRow.CONTINUE, "newEps" to SystemRow.NEW_EPISODES, "rec" to SystemRow.RECOMMENDED,
+        "trendMovies" to SystemRow.TRENDING_MOVIES, "trendSeries" to SystemRow.TRENDING_TV, "theaters" to SystemRow.NOW_PLAYING,
+        "releases" to SystemRow.RELEASES, "trailers" to SystemRow.TRAILERS, "genres" to SystemRow.GENRES,
+    )
+
+    /**
+     * Layout de um backup, no formato daqui ou no das outras versões. Lá a fileira de addon é "cat:" mais a chave e não
+     * leva o catálogo junto, então [catalogs] (o homeCatalogs do mesmo backup) dá o nome e o addon. Sem ele a chave basta.
+     * Devolve null quando nada se aproveita, para o backup não apagar a Início que já existe.
+     */
+    fun fromBackup(raw: String, catalogs: List<HomeCatalogRef>): List<HomeRowPref>? {
+        val byKey = catalogs.associateBy { it.key }
+        val arr = runCatching { org.json.JSONArray(raw) }.getOrNull() ?: return null
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val k = o.optString("k")
+            WEB_KEYS[k]?.let { o.put("k", it.key) }
+            if (!k.startsWith("cat:") || o.has("b")) continue
+            val key = k.removePrefix("cat:")
+            val parts = key.split('|', limit = 3)
+            val ref = byKey[key] ?: if (parts.size == 3) HomeCatalogRef(parts[0], parts[1], parts[2], "", "") else continue
+            o.put("k", ref.key).put("b", ref.base).put("ty", ref.type).put("i", ref.id).put("n", ref.name).put("a", ref.addon)
+        }
+        return decode(arr.toString())?.takeIf { it.isNotEmpty() }
+    }
+
     fun decode(raw: String?): List<HomeRowPref>? {
         if (raw.isNullOrBlank()) return null
         return runCatching {

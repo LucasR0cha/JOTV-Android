@@ -92,4 +92,21 @@ class LiveParsersTest {
         assertEquals(XmltvParser.norm("Band"), XmltvParser.norm("BR: Band HD"))
         assertEquals(XmltvParser.norm("Récord"), XmltvParser.norm("Record [FHD]"))
     }
+
+    @Test
+    fun `guia XMLTV nao passa por cima do guia do addon e troca o de ontem`() {
+        val addon = listOf(LiveProgram(1, 2, "Do addon"))
+        val ontem = listOf(LiveProgram(1, 2, "Ontem"))
+        val current = mapOf("addon:globo" to addon, "m3u:band" to ontem)
+        val xmltv = mapOf(
+            "addon:globo" to listOf(LiveProgram(1, 2, "XMLTV")),
+            "addon:sbt" to listOf(LiveProgram(1, 2, "XMLTV sbt")),
+            "m3u:band" to listOf(LiveProgram(3, 4, "Hoje")),
+        )
+        val out = XmltvParser.fill(current, xmltv, addonGuided = setOf("addon:globo"))
+        assertEquals("Do addon", out["addon:globo"]!!.single().title)
+        // Canal de addon sem guia próprio ganha o do XMLTV.
+        assertEquals("XMLTV sbt", out["addon:sbt"]!!.single().title)
+        assertEquals("Hoje", out["m3u:band"]!!.single().title)
+    }
 }

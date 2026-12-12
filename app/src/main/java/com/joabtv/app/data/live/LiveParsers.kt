@@ -155,6 +155,16 @@ object XmltvParser {
     private val FORMATS = listOf("yyyyMMddHHmmss Z", "yyyyMMddHHmmss", "yyyyMMddHHmm Z", "yyyyMMddHHmm")
 
     /**
+     * Junta o guia XMLTV ao que já está na tela. Canal cujo guia veio do próprio addon ([addonGuided]) fica com o do addon,
+     * e o resto troca pelo XMLTV novo (o guia de ontem não pode travar o de hoje).
+     */
+    fun fill(
+        current: Map<String, List<LiveProgram>>,
+        xmltv: Map<String, List<LiveProgram>>,
+        addonGuided: Set<String>,
+    ): Map<String, List<LiveProgram>> = current + xmltv.filterKeys { it !in addonGuided }
+
+    /**
      * [wanted] liga o id do guia (em minúsculas) aos canais que usam esse id. [names] faz o mesmo
      * com o nome normalizado, para canal sem tvg-id. Devolve canal → programas em ordem.
      */
