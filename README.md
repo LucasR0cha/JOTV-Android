@@ -12,12 +12,12 @@
 Um app só para celular, tablet, Android TV, LG webOS, Samsung Tizen, Roku, Windows e Linux.<br>
 O catálogo vem do TMDB, em português. Os vídeos vêm dos addons e dos plugins que você escolhe.
 
-[![Baixar para Android](https://img.shields.io/badge/Android-baixar%20o%20APK-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.36)
-[![Baixar para LG webOS](https://img.shields.io/badge/LG%20webOS-baixar%20o%20IPK-A50034?style=for-the-badge&logo=lg&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.36)
-[![Baixar para Samsung Tizen](https://img.shields.io/badge/Samsung%20Tizen-baixar%20o%20WGT-1428A0?style=for-the-badge&logo=samsung&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.36)
-[![Baixar para Windows](https://img.shields.io/badge/Windows-baixar%20o%20instalador-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.36)
-[![Baixar para Linux](https://img.shields.io/badge/Linux-x64%20e%20ARM64-FCC624?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.10)
-[![Baixar para Roku](https://img.shields.io/badge/Roku-baixar%20o%20ZIP-6C3C97?style=for-the-badge&logo=roku&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.12)
+[![Baixar para Android](https://img.shields.io/badge/Android-baixar%20o%20APK-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.37)
+[![Baixar para LG webOS](https://img.shields.io/badge/LG%20webOS-baixar%20o%20IPK-A50034?style=for-the-badge&logo=lg&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.37)
+[![Baixar para Samsung Tizen](https://img.shields.io/badge/Samsung%20Tizen-baixar%20o%20WGT-1428A0?style=for-the-badge&logo=samsung&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.37)
+[![Baixar para Windows](https://img.shields.io/badge/Windows-baixar%20o%20instalador-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.37)
+[![Baixar para Linux](https://img.shields.io/badge/Linux-x64%20e%20ARM64-FCC624?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.11)
+[![Baixar para Roku](https://img.shields.io/badge/Roku-baixar%20o%20ZIP-6C3C97?style=for-the-badge&logo=roku&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.13)
 
 [Novidades](#novidades) · [Galeria](#galeria) · [No Windows](#no-windows) · [No Linux](#no-linux) · [No Roku](#no-roku) · [Tudo o que o app faz](#tudo-o-que-o-app-faz) · [Versões compatíveis](#versões-compatíveis) · [Instalação](#instalação) · [Para desenvolvedores](#para-desenvolvedores)
 
@@ -38,6 +38,16 @@ próprio perfil com lista, histórico e progresso.
 O JOTV não hospeda nem distribui vídeo nenhum. Leia o [aviso legal](#aviso-legal).
 
 ## Novidades
+
+### JOTV 1.0.37
+
+Nas TVs LG e Samsung, quando a fonte falha no meio do vídeo e o player passa para outra, a nova continua do ponto em que você estava, sem voltar ao início. A importação de muitos addons de uma vez não para mais em "2 de 20" quando um addon não responde, porque cada um tem prazo próprio (LG, Samsung e computador).
+Opções novas. Pular abertura e encerramento sozinho, em Configurações, Reprodução (Android, LG e Samsung, desligada por padrão). Fileiras visíveis na Início, com 1, 2 ou 3 fileiras de uma vez (LG e Samsung). Fonte própria na legenda por arquivo .ttf ou .otf (Android). No Android, a opção que mostra a lista de fontes na página do filme e da série ganhou esse nome e fica em Reprodução, no celular e na TV.
+O Subir a qualidade sozinho (Melhoria de qualidade no Android) voltou a funcionar e agora vem desligado para todo mundo. Ligado, ele mede até 3 fontes de link direto com resolução maior e troca uma vez sem perder o ponto, sem abrir link com sinal de debrid.
+O histórico ficou separado por perfil. Um perfil que trouxe da Nuvio só os addons não manda mais o que assiste para o perfil 1 da Nuvio, e ligar o Sincronizar histórico num perfil que divide o perfil da Nuvio com outro do aparelho é recusado com aviso. A busca de fontes ficou mais rápida e sem travas.
+O Linux 0.2.11 traz a importação, o histórico e as fontes. O Roku 1.0.13 guarda o ponto na troca de fonte. As novidades desta versão foram testadas em testes automáticos, ainda sem TV e celular físicos.
+
+[Android, LG, Samsung e Windows](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.37) · [Linux x64 e ARM64](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.11) · [Roku](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.13)
 
 ### JOTV 1.0.36
 
@@ -166,7 +176,7 @@ de piscar, com uma grade larga e rolagem infinita. O Melhorar imagem agora tamb�
 
 O Windows 0.2.17 e o Linux 0.2.2 levam a interface nova, com tudo o que está acima. O Roku 1.0.4 ganha o pôster personalizado.
 
-[Baixar a v1.0.36](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.36) (Android, LG, Samsung e Windows), [baixar o Linux 0.2.10](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.10) e [baixar o Roku 1.0.12](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.12).
+[Baixar a v1.0.37](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.37) (Android, LG, Samsung e Windows), [baixar o Linux 0.2.11](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.11) e [baixar o Roku 1.0.13](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.13).
 
 ### Perfis independentes
 
@@ -669,7 +679,7 @@ O mesmo visual do webOS na TV Roku, escrito em BrightScript. Funciona pelo contr
 destaque, o detalhe com as fontes dos seus addons e o player do Roku com legenda, escolha de áudio e retomada de onde parou. O
 debrid (Real-Debrid, TorBox e Premiumize) transforma o torrent pronto em link direto. O Roku não roda JavaScript nem motor de
 torrent, então ficam de fora o P2P sem debrid, os plugins, o trailer do YouTube, o áudio de outra fonte, os downloads e o
-Chromecast. Para torrent use um addon com debrid. A versão 1.0.12 inclui o Calendário, melhorias na seleção de fontes e aviso de atualização. A instalação do ZIP é feita pelo modo desenvolvedor.
+Chromecast. Para torrent use um addon com debrid. A versão 1.0.13 inclui o Calendário, melhorias na seleção de fontes, aviso de atualização e a troca de fonte que guarda o ponto. A instalação do ZIP é feita pelo modo desenvolvedor.
 
 ## Tudo o que o app faz
 
@@ -715,8 +725,9 @@ Quando não há aviso, o recurso vale em todos os aparelhos. Nas tabelas, **Todo
 | Lista de fontes em seções por addon, na ordem de Gerenciar addons, com filtros Mostrar (idioma e qualidade) e Addon, e a mesma versão achada em vários addons juntada num cartão | Todos |
 | Escolha automática da melhor fonte pelo idioma e pela qualidade máxima, ou pela ordem dos addons (Assistir escolhe por) | Todos |
 | O app só abre o link da fonte que você escolhe, sem teste automático que adicione torrent na sua conta de debrid | Todos |
-| Troca automática para a próxima fonte quando uma falha, link mudo desiste em uns 30 segundos e o painel marca as fontes testadas | Todos |
-| Fontes só no player. A página do título esconde a lista e o Assistir abre o player direto | Android celular e Android TV |
+| Troca automática para a próxima fonte quando uma falha, continuando do mesmo ponto, link mudo desiste em uns 30 segundos e o painel marca as fontes testadas | Todos |
+| Subir a qualidade sozinho, desligado por padrão. Mede até 3 fontes de link direto com resolução maior e troca uma vez sem perder o ponto, sem abrir link com sinal de debrid | Android, LG e Samsung |
+| Fontes na página do filme e da série. Desligada, a página do título esconde a lista e o Assistir abre o player direto | Android celular e Android TV |
 | Formatador do cartão no estilo do AIOStreams (cartão do JOTV, texto do addon ou modelo seu) e indicação de como toca (Debrid, Usenet, NNTP, P2P ou link direto) | Todos |
 | Gerenciador de addons com ordem de prioridade, liga e desliga, Tornar preferido e Loja com o catálogo da comunidade | Todos, menos o Roku |
 | Configuração no site do addon, com QR code para configurar pelo celular e levar o link pronto para a TV | Todos, menos o Roku |
@@ -745,6 +756,7 @@ Quando não há aviso, o recurso vale em todos os aparelhos. Nas tabelas, **Todo
 | Recurso | Onde vale |
 |---|---|
 | Pula a abertura que você já pulou uma vez e passa para o próximo episódio sozinho, com aviso manual no último minuto | Todos, menos o Roku |
+| Pular abertura e encerramento sozinho, desligado por padrão, com o resumo ainda no botão | Android, LG e Samsung |
 | Voltar no vídeo sem esperar. O trecho que já tocou fica guardado enquanto o player está aberto (ligado por padrão no celular, desligado na Android TV) | Android. Windows e Linux sempre |
 | Melhorar imagem. No Windows e no Linux, painel com Upscaler (Anime4K e ArtCNN), Filtros e Desempenho. No Android, os ajustes Desligado, Anime e Filme e o Upscaler SGSR | Android, Windows e Linux (desligado por padrão) |
 | Controles no centro da tela, voltar e avançar 10 segundos e, nas séries, episódio anterior e próximo | Android celular |
@@ -764,6 +776,7 @@ Quando não há aviso, o recurso vale em todos os aparelhos. Nas tabelas, **Todo
 | Legenda forçada automática, ligada por padrão, quando a legenda completa não liga | Todos, menos o Roku |
 | Ajustar sozinho. Compara a legenda de fora com a embutida do MKV e acerta o atraso e a velocidade com um toque, e o ajuste fino à mão tem passo de 0,1 s e Voltar ao tempo original | Todos, menos o Roku |
 | Ajuste salvo para aquela fonte e aquela legenda | Todos, menos o Roku |
+| Fonte própria da legenda, por arquivo .ttf ou .otf do aparelho | Android |
 
 </details>
 
@@ -819,6 +832,7 @@ Quando não há aviso, o recurso vale em todos os aparelhos. Nas tabelas, **Todo
 | Menus Lateral, Superior e Oculto por perfil | Android TV, LG, Samsung, Windows e Linux |
 | Temas Grafite, Azul e Verde, movimento reduzido e Tamanho da interface (Padrão, Médio e Grande, este na Android TV e na Samsung) | Android TV, LG, Samsung, Windows e Linux |
 | Opção de ocultar a aba Addons do menu | Todos, menos o Roku |
+| Fileiras visíveis na Início, 1, 2 ou 3 de uma vez | LG e Samsung |
 | Aviso de versão nova, com a escolha de deixar para depois. No Roku só avisa, e na LG e na Samsung mostra o QR code para reinstalar pelo mesmo método da instalação | Todos |
 | Atualização pelo próprio app, que baixa e instala a versão nova | Android, Windows e Linux |
 | Medidor de quadros em Configurações, Diagnóstico | Android |
@@ -838,19 +852,19 @@ Também não existem no Roku as fileiras Novos episódios e de trailers, a Minha
 ## Versões compatíveis
 
 Todos os arquivos ficam na página de **[Releases](../../releases)**. Não precisa compilar nada.
-O Android, a LG, a Samsung e o Windows estão na [release v1.0.36](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.36). O Linux e o Roku têm cada um a sua release, a [linux-v0.2.10](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.10) e a [roku-v1.0.12](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.12). As versões do Linux e do Roku têm numeração própria.
+O Android, a LG, a Samsung e o Windows estão na [release v1.0.37](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.37). O Linux e o Roku têm cada um a sua release, a [linux-v0.2.11](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.11) e a [roku-v1.0.13](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.13). As versões do Linux e do Roku têm numeração própria.
 
 | Aparelho | Arquivo | Versão atual | Sistema mínimo |
 |---|---|---|---|
-| Celular ou tablet Android | `JOTV-v1.0.36.apk` | 1.0.36 | Android 6 ou mais novo |
-| Android TV, Google TV e TV box | `JOTV-v1.0.36.apk` | 1.0.36 | Android TV 6 ou mais novo (APK para ARM e ARM64) |
-| TV LG | `JOTV-webOS-v1.5.53.ipk` | 1.5.53 | webOS 4 ou mais novo, em modo desenvolvedor |
-| TV Samsung | `JOTV-Tizen-v1.3.38.wgt` | 1.3.38 | Tizen 3.0 ou mais novo (TVs de 2017 em diante), em modo desenvolvedor. De 2017 a 2019 abre no modo Tizen Legacy, sem Plugins e P2P |
-| Windows | `JOTV-Windows-v0.2.28-setup.exe` | 0.2.28 | Windows 10 ou 11 de 64 bits |
-| Linux Intel ou AMD de 64 bits | `JOTV-Linux-v0.2.10-x86_64-setup.run` | 0.2.10 | Desktop com X11 ou XWayland. Player e bibliotecas incluídos |
-| Linux ARM64 ou AArch64 | `JOTV-Linux-v0.2.10-aarch64-setup.run` | 0.2.10 | Desktop com X11 ou XWayland. Player e bibliotecas incluídos |
-| Linux Debian ou Ubuntu compatível | `JOTV-Linux-v0.2.10-amd64.deb` ou `JOTV-Linux-v0.2.10-arm64.deb` | 0.2.10 | Bibliotecas da distribuição e X11 ou XWayland |
-| TV ou aparelho Roku | `JOTV-Roku-v1.0.12.zip` | 1.0.12 | Roku OS 9.4 ou mais novo, com o modo desenvolvedor ligado |
+| Celular ou tablet Android | `JOTV-v1.0.37.apk` | 1.0.37 | Android 6 ou mais novo |
+| Android TV, Google TV e TV box | `JOTV-v1.0.37.apk` | 1.0.37 | Android TV 6 ou mais novo (APK para ARM e ARM64) |
+| TV LG | `JOTV-webOS-v1.5.54.ipk` | 1.5.54 | webOS 4 ou mais novo, em modo desenvolvedor |
+| TV Samsung | `JOTV-Tizen-v1.3.39.wgt` | 1.3.39 | Tizen 3.0 ou mais novo (TVs de 2017 em diante), em modo desenvolvedor. De 2017 a 2019 abre no modo Tizen Legacy, sem Plugins e P2P |
+| Windows | `JOTV-Windows-v0.2.29-setup.exe` | 0.2.29 | Windows 10 ou 11 de 64 bits |
+| Linux Intel ou AMD de 64 bits | `JOTV-Linux-v0.2.11-x86_64-setup.run` | 0.2.11 | Desktop com X11 ou XWayland. Player e bibliotecas incluídos |
+| Linux ARM64 ou AArch64 | `JOTV-Linux-v0.2.11-aarch64-setup.run` | 0.2.11 | Desktop com X11 ou XWayland. Player e bibliotecas incluídos |
+| Linux Debian ou Ubuntu compatível | `JOTV-Linux-v0.2.11-amd64.deb` ou `JOTV-Linux-v0.2.11-arm64.deb` | 0.2.11 | Bibliotecas da distribuição e X11 ou XWayland |
+| TV ou aparelho Roku | `JOTV-Roku-v1.0.13.zip` | 1.0.13 | Roku OS 9.4 ou mais novo, com o modo desenvolvedor ligado |
 
 Um app nativo para Samsung está em desenvolvimento e ainda não foi publicado.
 
@@ -953,7 +967,7 @@ A TV de 2016 (Tizen 2.4) não é atendida.
 <details>
 <summary><b>Windows</b></summary>
 
-1. Baixe o `JOTV-Windows-v<versão>-setup.exe` da [release v1.0.36](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.36) e abra.
+1. Baixe o `JOTV-Windows-v<versão>-setup.exe` da [release v1.0.37](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.37) e abra.
 2. O instalador não tem assinatura digital paga, então o Windows pode avisar que protegeu o computador. Clique em **Mais informações** e depois em **Executar assim mesmo**.
 3. O JOTV abre em tela cheia. F11 ou Alt+Enter alternam a tela cheia, e o mouse no topo da tela mostra os botões de sair da tela cheia, minimizar e fechar.
 
@@ -962,10 +976,10 @@ A TV de 2016 (Tizen 2.4) não é atendida.
 <details>
 <summary><b>Linux</b></summary>
 
-Na [release Linux 0.2.10](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.10), escolha o instalador completo do processador.
+Na [release Linux 0.2.11](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.11), escolha o instalador completo do processador.
 
-- [Intel ou AMD de 64 bits](https://github.com/LucasR0cha/JOTV-Android/releases/download/linux-v0.2.10/JOTV-Linux-v0.2.10-x86_64-setup.run)
-- [ARM64 ou AArch64](https://github.com/LucasR0cha/JOTV-Android/releases/download/linux-v0.2.10/JOTV-Linux-v0.2.10-aarch64-setup.run)
+- [Intel ou AMD de 64 bits](https://github.com/LucasR0cha/JOTV-Android/releases/download/linux-v0.2.11/JOTV-Linux-v0.2.11-x86_64-setup.run)
+- [ARM64 ou AArch64](https://github.com/LucasR0cha/JOTV-Android/releases/download/linux-v0.2.11/JOTV-Linux-v0.2.11-aarch64-setup.run)
 
 1. Feche o JOTV. Nas propriedades do arquivo, habilite a permissão de execução.
 2. Abra o instalador e escolha **Instalar e abrir**. A instalação vale para a conta atual e dispensa senha de administrador.
@@ -974,7 +988,7 @@ Na [release Linux 0.2.10](https://github.com/LucasR0cha/JOTV-Android/releases/ta
 Se o arquivo abrir como texto, execute na pasta do download. Esse comando dispensa marcar a permissão de execução.
 
 ```sh
-sh ./JOTV-Linux-v0.2.10-x86_64-setup.run
+sh ./JOTV-Linux-v0.2.11-x86_64-setup.run
 ```
 
 No ARM64, troque pelo nome do arquivo AArch64. Player, codecs, fontes, WebKitGTK e bibliotecas já vêm no pacote.
@@ -983,8 +997,8 @@ Não é necessário FUSE nem instalar manualmente as dependências do aplicativo
 Quem usa AppImage deve executar o novo instalador uma vez. Perfis e configurações são preservados.
 O menu do atalho oferece **Desinstalar JOTV**, mantendo os dados da conta. Faça um backup nas Configurações antes de trocar de aparelho.
 
-Os pacotes [amd64.deb](https://github.com/LucasR0cha/JOTV-Android/releases/download/linux-v0.2.10/JOTV-Linux-v0.2.10-amd64.deb)
-e [arm64.deb](https://github.com/LucasR0cha/JOTV-Android/releases/download/linux-v0.2.10/JOTV-Linux-v0.2.10-arm64.deb)
+Os pacotes [amd64.deb](https://github.com/LucasR0cha/JOTV-Android/releases/download/linux-v0.2.11/JOTV-Linux-v0.2.11-amd64.deb)
+e [arm64.deb](https://github.com/LucasR0cha/JOTV-Android/releases/download/linux-v0.2.11/JOTV-Linux-v0.2.11-arm64.deb)
 também estão disponíveis para Debian, Ubuntu e compatíveis. Eles usam as bibliotecas da distribuição.
 As versões Linux têm numeração independente das outras plataformas.
 
@@ -994,7 +1008,7 @@ As versões Linux têm numeração independente das outras plataformas.
 <summary><b>Roku</b></summary>
 
 1. Na TV, ligue o modo desenvolvedor. Aperte no controle Início três vezes, Cima duas, Direita, Esquerda, Direita, Esquerda, Direita. Anote o endereço IP, crie uma senha e confirme.
-2. Baixe o `JOTV-Roku-v1.0.12.zip` da [release do Roku](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.12).
+2. Baixe o `JOTV-Roku-v1.0.13.zip` da [release do Roku](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.13).
 3. Abra `http://` seguido do IP da TV no navegador do computador, entre com o usuário `rokudev` e a senha criada, escolha o zip e instale.
 
 O canal fica na lista de aplicativos como JOTV. O modo desenvolvedor mantém o canal até a TV ser reiniciada com a opção desligada.
