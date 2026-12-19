@@ -126,6 +126,28 @@ object SyncPlan {
         return java.security.MessageDigest.getInstance("SHA-256").digest(raw.toByteArray()).joinToString("") { "%02x".format(it) }.take(32)
     }
 
+    /**
+     * A importação só liga o histórico do perfil quando trouxe Minha Lista e progresso. Trazer só os addons de um perfil
+     * da Nuvio não junta os históricos (antes juntava, e o perfil de outra pessoa da casa ia parar no perfil 1 da Nuvio).
+     */
+    fun importLinksHistory(e: com.joabtv.app.data.accounts.ImportEntry?): Boolean =
+        e?.part(com.joabtv.app.data.accounts.ImportPart.LIBRARY) != null
+
+    /** Perfil daqui ligado ao histórico de uma conta. [index] é o perfil da Nuvio (0 no Stremio). */
+    data class LinkInfo(val profileId: String, val index: Int, val broughtHistory: Boolean)
+
+    /**
+     * Ligações que a versão antiga fez sozinha por uma importação sem o histórico. Sai o perfil que divide o mesmo perfil da
+     * conta com outro perfil ligado daqui e nunca trouxe o histórico de lá. Quem está sozinho no perfil da conta fica (pode
+     * ter sido o interruptor), e dois que trouxeram o histórico do mesmo perfil também (foi escolha da pessoa).
+     */
+    fun strayLinks(links: List<LinkInfo>): Set<String> =
+        links.groupBy { it.index }.values.filter { it.size > 1 }.flatten().filter { !it.broughtHistory }.map { it.profileId }.toSet()
+
+    /** Outro perfil daqui já ligado ao perfil [index] da conta, ou null. Dois perfis no mesmo perfil da Nuvio dividem um histórico só. */
+    fun sharedWith(me: String, index: Int, links: List<LinkInfo>): String? =
+        links.firstOrNull { it.profileId != me && it.index == index }?.profileId
+
     /** Duração mínima para o progresso subir ao outro serviço. Abaixo disso é marcador de "visto" (1 ms) e não vira linha lá. */
     const val MIN_PUSH_MS = 1_000L
 

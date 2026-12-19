@@ -61,6 +61,8 @@ class EpisodePlayerViewModel @Inject constructor(
 
     /** Teste da fonte já feito (no detalhe ou aqui), sem esperar. */
     fun probeCached(url: String, headers: Map<String, String> = emptyMap()) = prober.cached(url, headers)
+    /** Mede a fonte (64 KB) para a Melhoria de qualidade. Só recebe link de arquivo direto (DebridLinks.directFile). */
+    suspend fun probe(url: String, headers: Map<String, String> = emptyMap()) = prober.probe(url, headers)
 
     /** Duração do filme no TMDB, em minutos. 0 = desconhecida. */
     suspend fun movieRuntime(tmdbId: Int): Int {

@@ -381,14 +381,19 @@ object SubtitleSync {
         return SubGuess(Math.round(delay * 1000) / 1000.0, z, gap, sure, exact, tight.size)
     }
 
-    /** Um par de faixas. Primeiro só o trecho em volta do que está tocando, depois o filme inteiro. */
-    private fun pairGuess(a: DoubleArray, b: DoubleArray, around: Double?, budget: Budget): SubGuess? {
+    /**
+     * Um par de faixas. Primeiro só o trecho em volta do que está tocando, depois o filme inteiro. Com [local] fica só
+     * o trecho (a régua inteira quando o trecho já cobre tudo), sem volta para o filme inteiro.
+     */
+    private fun pairGuess(a: DoubleArray, b: DoubleArray, around: Double?, budget: Budget, local: Boolean): SubGuess? {
         var g: SubGuess? = null
         if (around != null && around >= 0) {
             val lo = lowerBound(a, around - LOCAL)
             val hi = lowerBound(a, around + LOCAL)
             if (hi - lo >= MIN_EVENTS && hi - lo < a.size) g = score(a.copyOfRange(lo, hi), b, budget)
+            else if (local && hi - lo == a.size) g = score(a, b, budget)
         }
+        if (local) return g
         if (g?.sure != true) g = score(a, b, budget) ?: g
         return g
     }
@@ -401,10 +406,13 @@ object SubtitleSync {
      * Atraso do som pelas legendas. [main] e [ext] são as faixas do vídeo e da outra fonte ([index]), [around] é o
      * ponto do vídeo que está tocando, em segundos. Null quando não há o que comparar.
      */
-    fun find(main: List<SubTrack>, ext: List<SubTrack>, around: Double?): SubGuess? = findIn(main, ext, around, Budget())
+    fun find(main: List<SubTrack>, ext: List<SubTrack>, around: Double?): SubGuess? = findIn(main, ext, around, Budget(), false)
 
-    /** O find com o gasto anotado em [budget], que a conta da legenda de fora soma depois de cada chamada. */
-    private fun findIn(main: List<SubTrack>, ext: List<SubTrack>, around: Double?, budget: Budget): SubGuess? {
+    /**
+     * O find com o gasto anotado em [budget], que a conta da legenda de fora soma depois de cada chamada. Com [local]
+     * olha só o trecho em volta do ponto, como o passo C pede.
+     */
+    private fun findIn(main: List<SubTrack>, ext: List<SubTrack>, around: Double?, budget: Budget, local: Boolean): SubGuess? {
         val pairs = ArrayList<TrackPair>()
         for (m in main) for (e in ext) {
             if (m.times.size < MIN_EVENTS || e.times.size < MIN_EVENTS) continue
@@ -415,7 +423,7 @@ object SubtitleSync {
         var best: SubGuess? = null
         for (i in 0 until min(pairs.size, MAX_PAIRS)) {
             if (budget.spent > MAX_TOTAL) break
-            val g = pairGuess(pairs[i].a, pairs[i].b, around, budget)
+            val g = pairGuess(pairs[i].a, pairs[i].b, around, budget, local)
             val b = best
             if (g != null && (b == null || rank(g) > rank(b) || (rank(g) == rank(b) && g.z > b.z))) best = g
             if (best?.exact == true) break
@@ -489,17 +497,17 @@ object SubtitleSync {
         var bestK = 0
         val fams = HashSet<Int>()
         /** Uma chamada do find, com o gasto somado logo depois. */
-        fun call(k: Int, at: Double?): SubGuess? {
+        fun call(k: Int, at: Double?, local: Boolean): SubGuess? {
             val budget = Budget()
-            val g = findIn(refs, listOf(SubTrack(0, "", lang, "", false, scaled(ext, k))), at, budget)
+            val g = findIn(refs, listOf(SubTrack(0, "", lang, "", false, scaled(ext, k))), at, budget, local)
             total += budget.spent
             return g
         }
-        // Passo A no filme inteiro ou passo C no ponto que toca. Família marcada por resultado seguro, vale o maior z.
-        // False quando o orçamento estoura.
+        // Passo A no filme inteiro ou passo C só no trecho do ponto que toca (o filme inteiro já não deu nada no passo
+        // A). Família marcada por resultado seguro, vale o maior z. False quando o orçamento estoura.
         fun pass(at: Double?, whole: Boolean): Boolean {
             for (k in SCALES.indices) {
-                val g = call(k, at)
+                val g = call(k, at, !whole)
                 if (total > FIT_TOTAL) return false
                 if (g != null && g.sure) {
                     fams.add(SCALES[k].family)
@@ -525,7 +533,7 @@ object SubtitleSync {
         if (fams.size > 1) return verdict("none", "family")
         if (best != null) {
             // Passo B, a melhor escala do filme inteiro conferida no ponto que toca.
-            val g = call(bestK, around)
+            val g = call(bestK, around, false)
             if (total > FIT_TOTAL) return verdict("none", "budget")
             return if (g != null && g.sure) finish(g, bestK) else verdict("none", "unsure")
         }

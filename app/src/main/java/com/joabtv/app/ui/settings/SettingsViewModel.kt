@@ -191,6 +191,11 @@ class SettingsViewModel @Inject constructor(
     val subBg: StateFlow<Boolean> = _subBg.asStateFlow()
     fun setSubBg(v: Boolean) { platformPrefs.subBg = v; _subBg.value = v }
 
+    /** Nome da fonte própria da legenda (o arquivo fica com o SubFonts). Vazio é a fonte do app. */
+    private val _subFont = MutableStateFlow(platformPrefs.subFontName)
+    val subFont: StateFlow<String> = _subFont.asStateFlow()
+    fun setSubFont(name: String) { platformPrefs.subFontName = name; _subFont.value = name }
+
     // Preferências avançadas de reprodução e troca de fontes
     private val _autoSwitch = MutableStateFlow(platformPrefs.autoSwitchSources)
     val autoSwitch: StateFlow<Boolean> = _autoSwitch.asStateFlow()
@@ -199,6 +204,10 @@ class SettingsViewModel @Inject constructor(
     private val _sourcesInPlayer = MutableStateFlow(platformPrefs.sourcesInPlayer)
     val sourcesInPlayer: StateFlow<Boolean> = _sourcesInPlayer.asStateFlow()
     fun setSourcesInPlayer(v: Boolean) { platformPrefs.sourcesInPlayer = v; _sourcesInPlayer.value = v }
+
+    private val _autoSkip = MutableStateFlow(platformPrefs.autoSkipSegments)
+    val autoSkip: StateFlow<Boolean> = _autoSkip.asStateFlow()
+    fun setAutoSkip(v: Boolean) { platformPrefs.autoSkipSegments = v; _autoSkip.value = v }
 
     private val _sourceTimeout = MutableStateFlow(platformPrefs.sourceTimeoutSec)
     val sourceTimeout: StateFlow<Int> = _sourceTimeout.asStateFlow()
@@ -401,6 +410,7 @@ class SettingsViewModel @Inject constructor(
         _subBg.value = platformPrefs.subBg
         _autoSwitch.value = platformPrefs.autoSwitchSources
         _sourcesInPlayer.value = platformPrefs.sourcesInPlayer
+        _autoSkip.value = platformPrefs.autoSkipSegments
         _sourceTimeout.value = platformPrefs.sourceTimeoutSec
         _autoUpgrade.value = platformPrefs.autoUpgradeQuality
         _debridCachedOnly.value = platformPrefs.debridCachedOnly

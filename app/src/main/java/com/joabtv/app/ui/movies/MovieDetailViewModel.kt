@@ -268,15 +268,16 @@ class MovieDetailViewModel @Inject constructor(
                     async { runCatching { stremio.getStreams(addon, "movie", "", tmdbId = tmdbId, pluginSearch = pluginSearch) }.getOrDefault(emptyList()) }
                 }
 
-                // Busca o detalhe PRIMEIRO — /movie/{id} inclui imdb_id (rápido, ~500ms).
-                val detailDto = if (apiKey.isNotBlank() && tmdbId > 0) {
-                    runCatching { tmdb.getMovieDetail(tmdbId, apiKey = apiKey) }.getOrNull()
-                } else null
+                // O detalhe corre junto. /movie/{id} traz o imdb_id, mas com o IMDB já conhecido (embedId "tt...") as fontes
+                // não esperam por ele.
+                val detailJob = async {
+                    if (apiKey.isNotBlank() && tmdbId > 0) runCatching { tmdb.getMovieDetail(tmdbId, apiKey = apiKey) }.getOrNull() else null
+                }
 
                 // Resolve IMDB ID: 1) embedId já é "tt...", 2) imdb_id do detail, 3) external_ids
                 val resolvedEmbedId = when {
                     embedId.startsWith("tt") -> embedId
-                    detailDto?.imdbId?.startsWith("tt") == true -> detailDto.imdbId!!
+                    detailJob.await()?.imdbId?.startsWith("tt") == true -> detailJob.await()!!.imdbId!!
                     apiKey.isNotBlank() && tmdbId > 0 ->
                         runCatching { tmdb.getMovieExternalIds(tmdbId, apiKey).imdbId }
                             .getOrNull()?.takeIf { it.startsWith("tt") } ?: embedId
@@ -309,6 +310,7 @@ class MovieDetailViewModel @Inject constructor(
                     }
                 }
 
+                val detailDto = detailJob.await()
                 val detail = detailDto?.toMovieItem(resolvedEmbedId)
                 adoptPoster(detail?.posterUrl)
                 val castList = detailDto?.credits?.cast.orEmpty()
@@ -521,8 +523,13 @@ class MovieDetailViewModel @Inject constructor(
 
     // ───────────────────────── (A) FONTES DO EPISÓDIO SELECIONADO ─────────────────────────
 
+    // Sobe a cada episódio escolhido. Ir de E1 para E2 e voltar para E1 deixa a busca velha de E1 rodando, e ela não pode
+    // mexer na lista nem no carregando da busca nova.
+    private var episodeSearchGen = 0
+
     /** Busca nos addons as fontes do episódio selecionado, para o painel de fontes. */
     fun selectEpisode(season: Int, episode: Int) {
+        val gen = ++episodeSearchGen
         // Stremio do episódio (HTTP/4K) — PROGRESSIVO por addon: cada um aparece assim que
         // responde, na ordem dos addons. Addon lento/morto não segura os que já chegaram
         // (antes o awaitAll esperava todos → até 10s de tela vazia ao trocar de episódio).
@@ -549,7 +556,7 @@ class MovieDetailViewModel @Inject constructor(
                     // Todos os addons responderam. O episódio também vale para o pôster da série.
                     if (slots.none { it == null }) posterInfo.remember(com.joabtv.app.domain.model.MediaType.SERIES, seriesTmdb, slots.filterNotNull().flatten())
                     _uiState.update { st ->
-                        if (st.selectedEpisode != (season to episode)) st
+                        if (gen != episodeSearchGen || st.selectedEpisode != (season to episode)) st
                         else st.copy(
                             // Ordem dos ADDONS (slots seguem o gerenciador) e, dentro de cada
                             // addon, maior qualidade primeiro.

@@ -44,6 +44,20 @@ class DebridLinksTest {
     }
 
     @Test
+    fun `melhoria de qualidade so mede arquivo direto`() {
+        assertTrue(DebridLinks.directFile("FrostStream 1080p", "https://cdn.example/videos/Filme.2024.mp4"))
+        assertTrue(DebridLinks.directFile("Direto", "https://cdn.example/v/Filme.2024.1080p.mkv?exp=1"))
+        assertFalse(DebridLinks.directFile("Torrentio\n1080p", "https://torrentio.example/resolve/realdebrid/CHAVE/$hash/null/0/Filme.2024.1080p.mkv"))
+        assertFalse(DebridLinks.directFile("[RD+] Torrentio\n4k", "https://cdn.example/a.mkv"))
+        assertFalse(DebridLinks.directFile("MediaFusion", "https://mf.example/stream/abc/Filme.mkv?info_hash=$hash"))
+        assertFalse(DebridLinks.directFile("Addon", "https://addon.example/resolve/xyz/Filme.mkv"))
+        assertFalse(DebridLinks.directFile("Servidor Nyx", "https://cdn.example/hls/master.m3u8"))
+        assertFalse(DebridLinks.directFile("Addon", "https://addon.example/play?service=torbox&id=1"))
+        assertFalse(DebridLinks.directFile("Torrentio", "magnet:?xt=urn:btih:$hash"))
+        assertFalse(DebridLinks.directFile("Usenet", "https://indexer.example/get/abc.nzb"))
+    }
+
+    @Test
     fun `pronto no debrid so com a etiqueta de pronto`() {
         assertTrue(DebridLinks.cachedTag("[RD+] Torrentio\n4k"))
         assertTrue(DebridLinks.cachedTag("TB⚡ AIOStreams\n2160p"))

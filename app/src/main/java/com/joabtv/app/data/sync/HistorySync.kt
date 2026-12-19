@@ -3,6 +3,7 @@ package com.joabtv.app.data.sync
 import com.joabtv.app.data.accounts.Account
 import com.joabtv.app.data.accounts.AccountImporter
 import com.joabtv.app.data.accounts.NuvioAccountService
+import com.joabtv.app.data.accounts.NuvioPick
 import com.joabtv.app.data.accounts.NuvioProfile
 import com.joabtv.app.data.accounts.RemoteProgress
 import com.joabtv.app.data.accounts.StremioAccountService
@@ -93,6 +94,7 @@ class HistorySync @Inject constructor(
     fun start() {
         if (started) return
         started = true
+        dropStrayLinks()
         refreshStatus()
         scope.launch { library.changes.collect { onChange(it) } }
         scope.launch { prefs.profileId.drop(1).collect { refreshStatus(); syncAll(force = true) } }
@@ -119,31 +121,70 @@ class HistorySync @Inject constructor(
         (account?.let { listOf(it) } ?: Account.entries).forEach { sync(it, force = true) }
     }
 
-    /** Interruptor do perfil ativo. Ligar já sincroniza. */
-    fun setEnabled(account: Account, on: Boolean) {
+    /**
+     * Interruptor do perfil ativo. Ligar já sincroniza. Devolve o aviso quando recusa ligar, porque outro perfil daqui já usa
+     * o mesmo perfil da Nuvio (os dois dividiriam um histórico só).
+     */
+    fun setEnabled(account: Account, on: Boolean): String? {
         val profile = prefs.profileId.value
+        if (on && account == Account.NUVIO) {
+            val log = prefs.importLogOf(profile)
+            val index = log.pick?.index ?: 1
+            if (store.enabled(profile, account.key) != true) {
+                SyncPlan.sharedWith(profile, index, links(account) { st, linked -> st == true || (st == null && linked) })?.let { id ->
+                    val name = prefs.profiles.value.firstOrNull { it.id == id }?.name ?: "outro perfil"
+                    return "O perfil $name já usa o histórico deste perfil da Nuvio. Escolha outro em Perfil do Nuvio."
+                }
+            }
+            // O perfil da Nuvio que vale fica guardado, e não mais implícito no 1.
+            if (log.pick == null) prefs.setNuvioPick(NuvioPick(index, log[account]?.profile?.ifBlank { null } ?: "Principal"), profile)
+        }
         // Religar começa do zero, como a primeira ligação. O que se sabia do remoto de antes de desligar ficou velho.
         if (on && store.enabled(profile, account.key) != true) store.resetLink(profile, account.key)
         store.setEnabled(profile, account.key, on)
         refreshStatus()
         if (on) sync(account, force = true)
+        return null
+    }
+
+    /** Perfis daqui cujo interruptor (null é nunca mexeu) e importação do histórico passam em [keep]. */
+    private fun links(a: Account, keep: (Boolean?, Boolean) -> Boolean) = prefs.profiles.value.mapNotNull { p ->
+        val log = prefs.importLogOf(p.id)
+        val linked = SyncPlan.importLinksHistory(log[a])
+        if (!keep(store.enabled(p.id, a.key), linked)) null
+        else SyncPlan.LinkInfo(p.id, if (a == Account.NUVIO) log.pick?.index ?: 1 else 0, linked)
     }
 
     // ── Gatilhos ────────────────────────────────────────────────────────────────
 
-    /** Perfil que importou da conta fica ligado a ela (é a ligação explícita), se a pessoa não escolheu o contrário. */
+    /**
+     * Perfil que trouxe Minha Lista e progresso da conta fica ligado a ela (é a ligação explícita), se a pessoa não escolheu
+     * o contrário. Trazer só addons ou coleções não liga (ver [SyncPlan.importLinksHistory]).
+     */
     private fun autoLink() {
         val profile = prefs.profileId.value
         val log = prefs.importLogOf(profile)
         Account.entries.forEach { a ->
             if (!connected(a)) return@forEach
-            val rec = log[a] ?: return@forEach
+            val rec = log[a]?.takeIf { SyncPlan.importLinksHistory(it) } ?: return@forEach
             if (store.enabled(profile, a.key) != null) return@forEach
             // Importação feita com outra conta não liga esta.
             if (!rec.email.equals(email(a), ignoreCase = true)) return@forEach
             store.setEnabled(profile, a.key, true)
             refreshStatus()
             sync(a, force = true)
+        }
+    }
+
+    /**
+     * Uma vez só. Desfaz a ligação que a versão antiga gravou sozinha num perfil que só trouxe addons, quando ele divide o
+     * perfil da conta com outro perfil ligado daqui (os dois históricos se misturavam, ver [SyncPlan.strayLinks]). O perfil
+     * volta a "nunca mexeu" e só liga de novo trazendo o histórico ou pelo interruptor.
+     */
+    private fun dropStrayLinks() {
+        if (!store.once("fix.strayLinks.v1")) return
+        Account.entries.forEach { a ->
+            SyncPlan.strayLinks(links(a) { st, _ -> st == true }).forEach { id -> store.resetLink(id, a.key); store.clearEnabled(id, a.key) }
         }
     }
 

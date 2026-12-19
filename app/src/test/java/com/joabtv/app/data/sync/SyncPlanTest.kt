@@ -284,4 +284,34 @@ class SyncPlanTest {
         assertEquals(1000L, cleared.getJSONObject("state").getLong("duration"))
         assertNull(SyncPlan.stremioCleared(null, 1))
     }
+
+    // ── ligação do histórico por perfil (caso de 12/12) ───────────────────
+
+    @Test fun soTrazerMinhaListaEProgressoLigaOHistorico() {
+        val addons = mapOf("addons" to com.joabtv.app.data.accounts.PartRecord(ok = true))
+        val library = addons + ("library" to com.joabtv.app.data.accounts.PartRecord(ok = true))
+        assertFalse(SyncPlan.importLinksHistory(null))
+        assertFalse(SyncPlan.importLinksHistory(com.joabtv.app.data.accounts.ImportEntry(1, "a@b.c", "Ana", addons)))
+        assertTrue(SyncPlan.importLinksHistory(com.joabtv.app.data.accounts.ImportEntry(1, "a@b.c", "Ana", library)))
+    }
+
+    @Test fun ligacaoAntigaSemHistoricoNoMesmoPerfilDaNuvioSai() {
+        // Ana trouxe o histórico do perfil 1. Bia só trouxe addons do perfil 1 e a versão antiga ligou mesmo assim.
+        val ana = SyncPlan.LinkInfo("main", 1, broughtHistory = true)
+        val bia = SyncPlan.LinkInfo("bia", 1, broughtHistory = false)
+        val caio = SyncPlan.LinkInfo("caio", 2, broughtHistory = false)
+        assertEquals(setOf("bia"), SyncPlan.strayLinks(listOf(ana, bia, caio)))
+        // Sozinho no perfil da Nuvio fica, mesmo sem ter trazido o histórico (pode ter sido o interruptor).
+        assertEquals(emptySet<String>(), SyncPlan.strayLinks(listOf(ana, caio)))
+        // Dois que trouxeram o histórico do mesmo perfil foi escolha da pessoa e ficam.
+        assertEquals(emptySet<String>(), SyncPlan.strayLinks(listOf(ana, ana.copy(profileId = "b"))))
+    }
+
+    @Test fun ligarNoPerfilDaNuvioQueOutroPerfilJaUsaERecusado() {
+        val links = listOf(SyncPlan.LinkInfo("main", 1, true), SyncPlan.LinkInfo("caio", 2, true))
+        assertEquals("main", SyncPlan.sharedWith("bia", 1, links))
+        assertNull(SyncPlan.sharedWith("bia", 3, links))
+        // O próprio perfil não conta.
+        assertNull(SyncPlan.sharedWith("main", 1, links))
+    }
 }

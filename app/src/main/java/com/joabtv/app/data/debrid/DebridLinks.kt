@@ -57,4 +57,17 @@ object DebridLinks {
 
     /** A fonte é um link de resolução do debrid do addon? Pelo endereço ou pela etiqueta no nome. */
     fun isDebridLink(name: String, url: String): Boolean = tagged(name) || urlLooksDebrid(url)
+
+    private val VIDEO_FILE = Regex("""^https?://[^?#]+\.(?:mp4|m4v|mkv|webm|mov|avi)(?:[?#]|$)""", RegexOption.IGNORE_CASE)
+    private val ANY_HASH = Regex("""[0-9a-f]{40}""", RegexOption.IGNORE_CASE)
+    private val RESOLVE_STEP = Regex("""/(?:resolve|playback)/""", RegexOption.IGNORE_CASE)
+
+    /**
+     * Link que parece arquivo de vídeo direto, o único que a Melhoria de qualidade abre para medir. Caminho com extensão
+     * de vídeo, sem hash de torrent em parte nenhuma do endereço, sem passo de resolução e sem sinal de debrid. Não é
+     * garantia (addon com debrid dentro pode montar link assim), por isso a opção nasce desligada. Mesmo critério do
+     * directFile da web (sources.js).
+     */
+    fun directFile(name: String, url: String): Boolean =
+        VIDEO_FILE.containsMatchIn(url) && !ANY_HASH.containsMatchIn(url) && !RESOLVE_STEP.containsMatchIn(url) && !isDebridLink(name, url)
 }

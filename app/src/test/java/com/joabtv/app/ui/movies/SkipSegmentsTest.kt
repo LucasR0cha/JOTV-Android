@@ -23,4 +23,15 @@ class SkipSegmentsTest {
         assertNull(calculateActiveSegment(segments, null, "SERIES", 1, 1, 50000))
         assertNull(calculateActiveSegment(segments, null, "SERIES", 1, -1, 200000))
     }
+
+    // Pular abertura e encerramento sozinho só age nos trechos marcados auto. Resumo e cena pós-créditos ficam no botão.
+    @Test fun soAberturaEEncerramentoPulamSozinhos() {
+        assertFalse(calculateActiveSegment(segments, null, "SERIES", 1, -1, 10000)!!.auto)
+        assertTrue(calculateActiveSegment(segments, null, "SERIES", 1, -1, 50000)!!.auto)
+        assertTrue(calculateActiveSegment(segments, null, "SERIES", 1, -1, 510000)!!.auto)
+        assertFalse(calculateActiveSegment(segments, null, "SERIES", 1, -1, 575000)!!.auto)
+        assertTrue(calculateActiveSegment(segments, null, "SERIES", 1, -1, 595000)!!.auto)
+        // A abertura marcada pela pessoa também vale.
+        assertTrue(calculateActiveSegment(null, 60000L to 120000L, "SERIES", 1, -1, 70000)!!.auto)
+    }
 }

@@ -46,6 +46,13 @@ class SyncStore @Inject constructor(@ApplicationContext context: Context) {
         prefs.edit().putBoolean(k(profile, account, "on"), on).apply()
     }
 
+    /** Verdadeiro só na primeira chamada com esta marca neste aparelho (correções que rodam uma vez). */
+    fun once(tag: String): Boolean {
+        if (prefs.getBoolean("once.$tag", false)) return false
+        prefs.edit().putBoolean("once.$tag", true).apply()
+        return true
+    }
+
     /** Volta ao "nunca mexeu" (liga de novo só por importação daquela conta ou pelo interruptor). */
     fun clearEnabled(profile: String, account: String) {
         prefs.edit().remove(k(profile, account, "on")).apply()

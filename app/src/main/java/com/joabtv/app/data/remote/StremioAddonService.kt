@@ -127,6 +127,9 @@ private data class StremioStreamResponse(
  * Cliente de addon Stremio. Lê {base}/stream/{type}/{id}.json e devolve as fontes.
  * Filme: id = imdbId. Série: id = "imdbId:temporada:episodio".
  */
+/** Resposta do fetchStreams quando o addon não respondeu (rede caiu ou tempo limite). Nenhum corpo de verdade tem o \u0000. */
+private const val DEAD_ADDON = "\u0000addon-sem-resposta"
+
 @Singleton
 class StremioAddonService @Inject constructor(
     private val prefs: com.joabtv.app.data.local.PlatformPrefs,
@@ -251,6 +254,8 @@ class StremioAddonService @Inject constructor(
         var streams: List<StremioStreamDto> = emptyList()
         for (id in candidates) {
             val body = fetchStreams(encodePath("$base/stream/$type/$id.json")) ?: continue
+            // Sem resposta pelo id do IMDB, o do TMDB também não vem. Tentar seria mais um tempo limite inteiro parado.
+            if (body == DEAD_ADDON) break
             val resp = runCatching { gson.fromJson(body, StremioStreamResponse::class.java) }.getOrNull()
             if (!resp?.streams.isNullOrEmpty()) { streams = resp!!.streams; break }
         }
@@ -325,12 +330,13 @@ class StremioAddonService @Inject constructor(
      * entrega normal na 2ª). Erro de rede ou 404 NÃO repete, pra addon morto não segurar a lista.
      */
     private fun fetchStreams(url: String): String? {
+        // Volta DEAD_ADDON quando a rede caiu ou estourou o tempo, null quando o addon respondeu sem nada.
         repeat(2) { attempt ->
             val r = runCatching {
                 client.newCall(Request.Builder().url(url).build()).execute().use {
                     if (it.isSuccessful) it.body?.string() to it.code else null to it.code
                 }
-            }.getOrNull() ?: return null
+            }.getOrNull() ?: return DEAD_ADDON
             val (body, code) = r
             if (body != null) return body
             val coldStart = code == 502 || code == 503 || code == 504

@@ -190,6 +190,13 @@ fun <T> sortByPrefs(list: List<T>, audio: String, maxQuality: Int, label: (T) ->
 /** "4K" acima de 2000 linhas, senão a altura com p ("800p"). */
 fun heightLabel(h: Int): String = if (h >= 2000) "4K" else "${h}p"
 
+/** Faixa (2160, 1440, 1080, 720 ou 480) pela largura e altura reais. A largura resolve recorte de cinema (1920x800 é 1080p). Mesma conta do rankOf da web. */
+fun videoRank(width: Int, height: Int): Int = when {
+    width > 0 -> if (width >= 3200) 2160 else if (width >= 2200) 1440 else if (width >= 1700) 1080 else if (width >= 1200) 720 else 480
+    height > 0 -> if (height >= 1500) 2160 else if (height >= 1200) 1440 else if (height >= 780) 1080 else if (height >= 530) 720 else 480
+    else -> 0
+}
+
 /** Uma fonte com o que se sabe dela, na forma que as regras abaixo precisam. */
 data class SourceFacts(
     val url: String,

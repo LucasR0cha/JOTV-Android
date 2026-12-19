@@ -60,7 +60,9 @@ internal fun BoxScope.ExternalSubtitle(
     isTv: Boolean,
     raised: Boolean,
     bottomInset: Dp? = null,
+    typeface: android.graphics.Typeface? = null,
 ) {
+    val family = remember(typeface) { typeface?.let { androidx.compose.ui.text.font.FontFamily(androidx.compose.ui.text.font.Typeface(it)) } }
     var subPos by remember { mutableLongStateOf(0L) }
     LaunchedEffect(cues, player) {
         while (true) {
@@ -73,7 +75,8 @@ internal fun BoxScope.ExternalSubtitle(
     Text(
         line, color = Color.White, textAlign = TextAlign.Center,
         fontSize = (if (isTv) 24 else 18).sp * sizeScale, lineHeight = (if (isTv) 30 else 23).sp * sizeScale,
-        fontWeight = FontWeight.SemiBold,
+        // Com fonte própria o peso fica o do arquivo (SemiBold forçaria negrito falso em fonte de um peso só).
+        fontWeight = if (family != null) null else FontWeight.SemiBold, fontFamily = family,
         style = androidx.compose.ui.text.TextStyle(
             shadow = if (withBg) null else androidx.compose.ui.graphics.Shadow(Color.Black, blurRadius = 8f),
         ),

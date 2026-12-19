@@ -150,7 +150,7 @@ class AccountsViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, build(Local()))
 
     /** Liga ou desliga o sync do histórico desta conta para o perfil ativo. */
-    fun setSync(a: Account, on: Boolean) = history.setEnabled(a, on)
+    fun setSync(a: Account, on: Boolean) { history.setEnabled(a, on)?.let { _toasts.tryEmit(it) } }
 
     /** Sincroniza agora, sem esperar os intervalos. */
     fun syncNow(a: Account) = history.syncNow(a)

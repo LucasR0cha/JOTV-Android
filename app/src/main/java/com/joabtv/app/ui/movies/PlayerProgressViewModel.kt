@@ -34,6 +34,12 @@ class PlayerProgressViewModel @Inject constructor(
     /** Abertura aprendida da série (inicioMs, fimMs). null = ainda não aprendeu. */
     fun introMarker(tmdbId: Int): Pair<Long, Long>? = prefs.introMarker(tmdbId)
 
+    /** Pular abertura e encerramento sozinho (Configurações, Reprodução). */
+    val autoSkipSegments: Boolean get() = prefs.autoSkipSegments
+
+    /** Nome da fonte própria da legenda (Configurações). Vazio é a fonte do app. */
+    val subFontName: String get() = prefs.subFontName
+
     /**
      * Aprende a abertura a partir de um pulo manual do usuário. Só aceita salto pra frente
      * de 20s a 4min que começa nos primeiros 8min do episódio — é o formato de abertura.

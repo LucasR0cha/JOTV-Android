@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.TextFormat
@@ -306,11 +307,23 @@ fun SettingsScreen(
                     val sourcesInPlayer by viewModel.sourcesInPlayer.collectAsStateWithLifecycle()
                     com.joabtv.app.ui.common.SettingsRow(
                         icon = Icons.Default.PlayCircle,
-                        title = "Fontes só no player",
-                        sub = if (sourcesInPlayer) "A página do filme ou série mostra elenco e relacionados sem a lista de fontes. O Assistir escolhe a fonte sozinho e a troca fica no player"
-                            else "Desligada. A página do filme ou série mostra a lista de fontes para escolher",
-                        trailing = { Switch(checked = sourcesInPlayer, onCheckedChange = { viewModel.setSourcesInPlayer(it) }, modifier = Modifier.focusProperties { canFocus = false }) },
+                        // Ligada mostra a lista. Por dentro é o contrário de sourcesInPlayer (Fontes só no player).
+                        title = "Fontes na página do filme e da série",
+                        sub = if (!sourcesInPlayer) "Ligada. A página mostra a lista de fontes para escolher"
+                            else "Desligada. A página fica com elenco e relacionados, o Assistir escolhe a fonte sozinho e a troca fica no player",
+                        trailing = { Switch(checked = !sourcesInPlayer, onCheckedChange = { viewModel.setSourcesInPlayer(!it) }, modifier = Modifier.focusProperties { canFocus = false }) },
                         onClick = { viewModel.setSourcesInPlayer(!sourcesInPlayer) },
+                    )
+                }
+                run {
+                    val autoSkip by viewModel.autoSkip.collectAsStateWithLifecycle()
+                    com.joabtv.app.ui.common.SettingsRow(
+                        icon = Icons.Default.SkipNext,
+                        title = "Pular abertura e encerramento sozinho",
+                        sub = if (autoSkip) "Em séries e animes o player pula a abertura e, no encerramento, vai para o próximo episódio. Sem marca da internet vale a abertura que você pulou antes"
+                            else "Desligada. O botão Pular abertura aparece e você escolhe",
+                        trailing = { Switch(checked = autoSkip, onCheckedChange = { viewModel.setAutoSkip(it) }, modifier = Modifier.focusProperties { canFocus = false }) },
+                        onClick = { viewModel.setAutoSkip(!autoSkip) },
                     )
                 }
                 com.joabtv.app.ui.common.SettingsRow(
@@ -374,6 +387,7 @@ fun SettingsScreen(
                         color = TextTertiary, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 10.dp),
                     )
                 }
+                SubFontRow(viewModel)
 
                 val autoSwitch by viewModel.autoSwitch.collectAsStateWithLifecycle()
                 val sourceTimeout by viewModel.sourceTimeout.collectAsStateWithLifecycle()
@@ -403,7 +417,7 @@ fun SettingsScreen(
                 com.joabtv.app.ui.common.SettingsRow(
                     icon = Icons.Default.Bolt,
                     title = "Melhoria de qualidade",
-                    sub = if (autoUpgrade) "Tenta subir para resolução superior como 1080p ou 4K em segundo plano" else "Desativada. Mantém a resolução que abriu",
+                    sub = if (autoUpgrade) "Abre até 3 fontes de link direto para medir e troca uma vez sem perder o ponto. Addon que esconde o debrid pode pôr o torrent na conta" else "Desativada. Nenhuma outra fonte é aberta para medir",
                     trailing = { Switch(checked = autoUpgrade, onCheckedChange = { viewModel.setAutoUpgrade(it) }, modifier = Modifier.focusProperties { canFocus = false }) },
                     onClick = { viewModel.setAutoUpgrade(!autoUpgrade) },
                 )
@@ -1145,5 +1159,48 @@ internal fun TrackerDialog(provider: TrackerProvider, viewModel: SettingsViewMod
             TextButton(onClick = { confirmDisconnect = false; viewModel.disconnectTracker(provider); onDismiss() }) { Text("Desconectar", color = Danger) }
         },
         dismissButton = { TextButton(onClick = { confirmDisconnect = false }) { Text("Cancelar", color = TextSecondary) } },
+    )
+}
+
+/**
+ * Fonte da legenda. Sem fonte própria, tocar abre o seletor de arquivos (.ttf ou .otf). Com fonte própria, tocar pergunta se
+ * troca ou volta à padrão. O arquivo é copiado e conferido fora da tela, com a linha girando e o segundo toque travado.
+ */
+@Composable
+private fun SubFontRow(viewModel: SettingsViewModel) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    val name by viewModel.subFont.collectAsStateWithLifecycle()
+    var busy by remember { mutableStateOf(false) }
+    var ask by remember { mutableStateOf(false) }
+    fun say(msg: String) = android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_LONG).show()
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        busy = true
+        scope.launch {
+            val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.joabtv.app.ui.movies.SubFonts.import(ctx, uri) }
+            busy = false
+            r.onSuccess { viewModel.setSubFont(it); say("Legenda com a fonte $it") }
+                .onFailure { say(it.message ?: "Não deu para usar essa fonte") }
+        }
+    }
+    fun openPicker() {
+        // O tipo de arquivo de fonte varia entre gerenciadores (muitos mandam octet-stream). A extensão e a assinatura são conferidas depois.
+        try { pick.launch(arrayOf("font/ttf", "font/otf", "font/sfnt", "application/x-font-ttf", "application/x-font-otf", "application/font-sfnt", "application/vnd.ms-opentype", "application/octet-stream")) }
+        catch (e: android.content.ActivityNotFoundException) { say("Este aparelho não tem seletor de arquivos") }
+    }
+    com.joabtv.app.ui.common.SettingsRow(
+        icon = Icons.Default.TextFormat,
+        title = "Fonte da legenda",
+        sub = if (busy) "Salvando…" else if (name.isBlank()) "Fonte do app. Toque para escolher um arquivo .ttf ou .otf" else "$name. Toque para trocar ou voltar à fonte do app",
+        trailing = { if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) },
+        onClick = { if (!busy) { if (name.isBlank()) openPicker() else ask = true } },
+    )
+    if (ask) AlertDialog(
+        onDismissRequest = { ask = false },
+        title = { Text("Fonte da legenda") },
+        text = { Text("Agora a legenda usa $name.") },
+        confirmButton = { TextButton(onClick = { ask = false; openPicker() }) { Text("Escolher outro arquivo") } },
+        dismissButton = { TextButton(onClick = { ask = false; com.joabtv.app.ui.movies.SubFonts.clear(ctx); viewModel.setSubFont(""); say("Legenda com a fonte do app") }) { Text("Voltar à fonte do app") } },
     )
 }

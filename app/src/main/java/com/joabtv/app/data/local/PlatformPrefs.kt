@@ -71,8 +71,8 @@ internal val SCOPED_KEYS = listOf(
     "recent_searches", "ext_audio_v1", "sub_sync_v1", "pref_sub_auto_sync", "home_catalogs_v1", "sub_size", "sub_bg",
     "pref_audio", "pref_max_quality", "pref_hero_trailer", "trakt_v1",
     "home_layout_v1", "home_hero_v1", "pref_subtitle_on", "pref_sub_lang", "collections_v1",
-    "pref_theme", "pref_motion", "pref_menu_style", "pref_menu_addons", "pref_ui_size", "home_keep_v1", "home_seen_v1", "import_log_v1", "pref_auto_switch", "pref_source_timeout", "pref_auto_upgrade", "pref_debrid_cached_only", "pref_simkl_token", "pref_mdblist_key", "pref_wetrakr_key", "pref_publicmetadb_key", "pref_poster_template",
-    "pref_poster_look", "pref_nuvio_keep", "pref_nuvio_keep_ask", "pref_nuvio_sugg_off", SOURCES_IN_PLAYER_KEY,
+    "pref_theme", "pref_motion", "pref_menu_style", "pref_menu_addons", "pref_ui_size", "home_keep_v1", "home_seen_v1", "import_log_v1", "pref_auto_switch", "pref_source_timeout", "pref_auto_upgrade_on", "pref_debrid_cached_only", "pref_simkl_token", "pref_mdblist_key", "pref_wetrakr_key", "pref_publicmetadb_key", "pref_poster_template",
+    "pref_poster_look", "pref_nuvio_keep", "pref_nuvio_keep_ask", "pref_nuvio_sugg_off", SOURCES_IN_PLAYER_KEY, "pref_auto_skip",
 )
 
 /** Fontes só no player, por perfil. Desligada de saída, então quem já usa o app continua vendo a lista no detalhe. */
@@ -547,13 +547,25 @@ class PlatformPrefs @Inject constructor(
         get() = prefs.getBoolean(sk(SOURCES_IN_PLAYER_KEY), SOURCES_IN_PLAYER_DEFAULT)
         set(value) { prefs.edit().putBoolean(sk(SOURCES_IN_PLAYER_KEY), value).apply() }
 
+    /** Pula sozinho a abertura e o encerramento de séries e animes (marcas do IntroDB, SkipDB, Anime-Skip ou a marcada). */
+    var autoSkipSegments: Boolean
+        get() = prefs.getBoolean(sk("pref_auto_skip"), false)
+        set(value) { prefs.edit().putBoolean(sk("pref_auto_skip"), value).apply() }
+
+    /** Nome da fonte própria da legenda (ver SubFonts). Vazio é a fonte do app. Do aparelho, porque o arquivo é um só. */
+    var subFontName: String
+        get() = prefs.getString("pref_sub_font", "") ?: ""
+        set(value) { prefs.edit().putString("pref_sub_font", value).apply() }
+
     var sourceTimeoutSec: Int
         get() = prefs.getInt(sk("pref_source_timeout"), 12)
         set(value) { prefs.edit().putInt(sk("pref_source_timeout"), value).apply() }
 
+    // Chave nova em 19/12. A antiga ("pref_auto_upgrade") nascia ligada e ia no backup, então todo mundo volta para
+    // desligado e só liga quem escolher de novo.
     var autoUpgradeQuality: Boolean
-        get() = prefs.getBoolean(sk("pref_auto_upgrade"), true)
-        set(value) { prefs.edit().putBoolean(sk("pref_auto_upgrade"), value).apply() }
+        get() = prefs.getBoolean(sk("pref_auto_upgrade_on"), false)
+        set(value) { prefs.edit().putBoolean(sk("pref_auto_upgrade_on"), value).apply() }
 
     var debridCachedOnly: Boolean
         get() = prefs.getBoolean(sk("pref_debrid_cached_only"), true)

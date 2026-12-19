@@ -112,6 +112,7 @@ import androidx.compose.runtime.snapshotFlow
 import com.joabtv.app.data.remote.SourceFacts
 import com.joabtv.app.data.remote.durationMismatch
 import com.joabtv.app.data.remote.heightLabel
+import com.joabtv.app.data.remote.videoRank
 import com.joabtv.app.data.remote.langOf
 import com.joabtv.app.data.remote.bestIndex
 
@@ -541,7 +542,8 @@ private fun PlayerSourceEffects(s: PlayerSession) = with(s) {
                     if (pb != null && url != null && pb.alt + 1 < pb.alts) {
                         usenetSkip = url to pb.alt + 1
                         toastMsg = (failReason?.let { "$it. Tentando" } ?: "Essa cópia falhou. Tentando") + " a de outro indexador."
-                        pendingSeekMs = maxOf(pendingSeekMs, position); didSeek = false
+                        // O ponto atual manda (a pessoa pode ter voltado no filme). Sem posição ainda, fica o da abertura.
+                        pendingSeekMs = if (position > 0) position else pendingSeekMs; didSeek = false
                         reloadToken++
                         return
                     }
@@ -667,6 +669,12 @@ private fun PlayerPlaybackEffects(s: PlayerSession) = with(s) {
             position = if (p.playbackState == Player.STATE_ENDED) maxOf(p.currentPosition, duration, 1L) else p.currentPosition.coerceAtLeast(0L)
             duration = p.duration.coerceAtLeast(0L).let { if (it > 0) it else duration }
             isPlaying = p.isPlaying
+            // Pular abertura e encerramento sozinho, só em série. Cada trecho uma vez (skipCurrentSegment anota a abertura e o
+            // encerramento leva ao próximo episódio). Com a tela travada ou transmitindo, fica o botão de sempre.
+            if (autoSkip && type == "SERIES" && movieStarted && isPlaying && !locked && !casting) {
+                val seg = calculateActiveSegment(skipSegs, introMark, type, curEpisode, introSkippedEp, position)
+                if (seg?.auto == true && skipCurrentSegment()) toastMsg = if (seg.isIntro) "Abertura pulada" else if (seg.isNext) "Encerramento pulado" else "Indo para a cena pós-créditos"
+            }
             sinceSave += 500
             if (sinceSave >= 10_000 && position > 0) {
                 val curEp = if (type == "SERIES" && curEpisode > 0) "T$curSeason:E$curEpisode" else lastEpisode
@@ -808,7 +816,7 @@ private fun PlayerPlaybackEffects(s: PlayerSession) = with(s) {
             if (streamUrl != null) return
             val index = automaticIndex(currentSources, season, episode, preferUrl = resumeUrl, early = !done)
             if (index >= 0) applyMovieSource(index)
-            else if (done) sourceFailed = true
+            else if (done) { switching = false; sourceFailed = true }
         }
         val cached = episodeVm.cachedEpisodeSources(tmdbId, season, episode)
         val all = cached ?: episodeVm.stremioEpisodeSourcesProgressive(tmdbId, season, episode) { merge(it, false) }
@@ -831,7 +839,8 @@ private fun PlayerPlaybackEffects(s: PlayerSession) = with(s) {
     LaunchedEffect(movieErrored) {
         if (!movieErrored) return@LaunchedEffect
         movieErrored = false
-        if (!nextMovieSource()) sourceFailed = true
+        // switching solto junto, senão Próximo e Anterior ficam mudos depois que todas as fontes falharam.
+        if (!nextMovieSource()) { switching = false; sourceFailed = true }
     }
 
     val stalled = movieStarted && buffering && !paused
@@ -849,9 +858,9 @@ private fun PlayerPlaybackEffects(s: PlayerSession) = with(s) {
     }
 
     // Vídeo carregou. (1) Filme com duração que não bate com o TMDB é outro filme de nome
-    // parecido, pula pra próxima. (2) 4 s depois, se outra fonte do mesmo idioma já tem resolução
-    // conhecida pelo menos 25% mais alta, troca uma vez sem perder o ponto. Fonte escolhida à
-    // mão ou fixada não troca.
+    // parecido, pula pra próxima. (2) 4 s depois, com a Melhoria de qualidade ligada (desligada de
+    // fábrica), mede até 3 fontes de arquivo direto do mesmo idioma com faixa maior e troca uma vez
+    // sem perder o ponto. Fonte escolhida à mão ou fixada não troca.
     LaunchedEffect(readyUrl) {
         val u = readyUrl ?: return@LaunchedEffect
         if (u != streamUrl) return@LaunchedEffect
@@ -867,33 +876,43 @@ private fun PlayerPlaybackEffects(s: PlayerSession) = with(s) {
         delay(4_000)
         val cur = currentSources.getOrNull(currentSourceIdx) ?: return@LaunchedEffect
         val lang = langOf(cur.label)
-        fun consider(): Boolean {
-            if (upgradeDone || userLockedSource || !autoSwitchSources || casting || streamUrl != u) return true
-            val curH = sourceHeight()
-            val cap = progressVm.maxQuality
-            if (curH <= 0) return false
-            var best = -1
-            var bestH = Math.round(curH * 1.25f)
-            facts().forEachIndexed { i, f ->
-                val h = f.probe?.height ?: 0
-                if (i == currentSourceIdx || f.dead || f.wrongTitle || f.url in triedUrls || h == 0 || f.lang != lang) return@forEachIndexed
-                if ((cap > 0 && f.rank > cap) || !autoAllowed(currentSources[i])) return@forEachIndexed
-                if (h >= bestH && f.probe!!.ms < 6_000) { best = i; bestH = h }
-            }
-            if (best < 0) return false
-            upgradeDone = true
-            toastMsg = "Trocando para ${heightLabel(bestH)} sem perder o ponto"
-            applyMovieSource(best)
-            return true
+        // Faixa do que toca pela largura e altura reais (1920x800 ainda é 1080p).
+        val curRank = videoRank(sourceWidth(), sourceHeight())
+        val cap = progressVm.maxQuality
+        if (curRank <= 0 || upgradeDone || userLockedSource || casting || streamUrl != u) return@LaunchedEffect
+        // Só link que parece arquivo direto é aberto para medir (DebridLinks.directFile), no máximo 3 e uma vez por
+        // abertura. Link com sinal de debrid nunca, porque abrir faz o addon pôr o torrent na conta.
+        val picks = facts().withIndex().filter { (i, f) ->
+            i != currentSourceIdx && !f.dead && !f.wrongTitle && f.url !in triedUrls && f.lang == lang &&
+                f.labelRank > curRank && (cap <= 0 || f.labelRank <= cap) && autoAllowed(currentSources[i]) &&
+                com.joabtv.app.data.debrid.DebridLinks.directFile(f.name, f.url)
+        }.sortedByDescending { it.value.labelRank }.take(3)
+        if (picks.isEmpty()) return@LaunchedEffect
+        upgradeDone = true
+        val measured = picks.map { (i, f) ->
+            val s = currentSources[i]
+            async { Triple(s, f.labelRank, episodeVm.probe(s.url, s.stream?.headers.orEmpty())) }
+        }.map { it.await() }
+        if (userLockedSource || !autoSwitchSources || casting || streamUrl != u) return@LaunchedEffect
+        var best: MoviePlayerSource? = null
+        var bestRank = curRank
+        measured.forEach { (s, label, r) ->
+            if (!r.ok || r.ms >= 6_000) return@forEach
+            // A altura lida no MP4 vale mais que o rótulo. MKV e WebM não trazem a altura no começo, aí vale o rótulo.
+            val rank = if (r.height > 0) videoRank(0, r.height) else label
+            if (rank > bestRank) { best = s; bestRank = rank }
         }
-        // O app não mede as outras fontes sozinho (abrir o link de uma fonte, até para medir, faz addon com debrid
-        // adicionar o torrent na conta), então a troca só vale quando a resolução da outra já é conhecida.
-        consider()
+        val pick = best ?: return@LaunchedEffect
+        val j = currentSources.indexOf(pick)
+        if (j < 0 || pick.url in triedUrls) return@LaunchedEffect
+        toastMsg = "Trocando para ${heightLabel(bestRank)} sem perder o ponto"
+        applyMovieSource(j)
     }
 
 }
 
-internal data class ActiveSegment(val label: String, val targetMs: Long, val isIntro: Boolean = false, val isNext: Boolean = false)
+/** auto marca abertura e encerramento, os trechos que a chave Pular abertura e encerramento sozinho pula. */
+internal data class ActiveSegment(val label: String, val targetMs: Long, val isIntro: Boolean = false, val isNext: Boolean = false, val auto: Boolean = false)
 
 internal fun calculateActiveSegment(
     segs: com.joabtv.app.data.remote.SkipSegments?,
@@ -912,7 +931,7 @@ internal fun calculateActiveSegment(
     val intro = segs?.intro ?: (if (type == "SERIES" && introMark != null) com.joabtv.app.data.remote.SkipSegment(introMark.first, introMark.second) else null)
     if (intro != null && introSkippedEp != curEpisode) {
         if (pos >= (intro.start - 2000L).coerceAtLeast(0L) && pos < (intro.end - 1000L)) {
-            return ActiveSegment("Pular abertura", intro.end, isIntro = true)
+            return ActiveSegment("Pular abertura", intro.end, isIntro = true, auto = true)
         }
     }
     segs?.postCredits?.let { p ->
@@ -923,9 +942,9 @@ internal fun calculateActiveSegment(
     segs?.outro?.let { o ->
         if (pos >= (o.start - 2000L).coerceAtLeast(0L) && pos < o.end) {
             if (segs.postCredits != null && segs.postCredits.start > pos) {
-                return ActiveSegment("Ir para pós-créditos", segs.postCredits.start)
+                return ActiveSegment("Ir para pós-créditos", segs.postCredits.start, auto = true)
             }
-            return ActiveSegment("Pular encerramento", o.end, isNext = type == "SERIES")
+            return ActiveSegment("Pular encerramento", o.end, isNext = type == "SERIES", auto = true)
         }
     }
     return null
@@ -1129,7 +1148,7 @@ private fun PlayerScreenContent(s: PlayerSession) = with(s) {
                             if (subBg) 0xB3000000.toInt() else android.graphics.Color.TRANSPARENT,
                             android.graphics.Color.TRANSPARENT,
                             if (subBg) androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_NONE else androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_OUTLINE,
-                            android.graphics.Color.BLACK, null,
+                            android.graphics.Color.BLACK, subTypeface,
                         ))
                     }
                 }
@@ -1158,7 +1177,7 @@ private fun PlayerScreenContent(s: PlayerSession) = with(s) {
                 // Legenda externa desenhada aqui, com o atraso escolhido.
                 if (selectedSubUrl != null && externalCues.isNotEmpty() && !sourcePanelOpen && !sourceFailed && !subsHidden) {
                     ExternalSubtitle(externalCues, exoPlayer, Math.round(subDelay * 1000), SubtitleSync.ratio(subScale), subSize, subBg, isTv, controlsVisible || syncBarOpen,
-                        bottomInset = if (controlsVisible) controlsHeight + 12.dp else if (syncBarOpen) 250.dp else 32.dp)
+                        bottomInset = if (controlsVisible) controlsHeight + 12.dp else if (syncBarOpen) 250.dp else 32.dp, typeface = subTypeface)
                 }
 
                 // Transmitindo p/ Chromecast: a mídia roda na TV; celular vira controle.
@@ -1342,7 +1361,8 @@ private fun PlayerScreenContent(s: PlayerSession) = with(s) {
         // As ações continuam acessíveis quando a fonte falha.
         if (sourceFailed) SourceFailedOverlay(
             onSources = { sourceFailed = false; openDpadPanel("sources") },
-            onRetry = { sourceFailed = false; usenetSkip = null; pendingSeekMs = position; didSeek = false; reloadToken++ },
+            // Nenhuma fonte tocou, position é 0 e o ponto do Continuar assistindo continua valendo.
+            onRetry = { sourceFailed = false; usenetSkip = null; if (position > 0) pendingSeekMs = position; didSeek = false; reloadToken++ },
             onBack = onBack,
             reason = failReason,
         )
@@ -1527,6 +1547,9 @@ internal class PlayerSession(
     var failReason by run { mutableStateOf<String?>(null) }
     var reloadToken by run { mutableIntStateOf(0) }
     var autoSwitchSources by run { mutableStateOf(progressVm.autoSwitchSources) }
+    val autoSkip = progressVm.autoSkipSegments
+    // Fonte própria da legenda (Configurações). null fica com a do app.
+    val subTypeface: android.graphics.Typeface? = SubFonts.typeface(context, progressVm.subFontName)
     // URL que chegou em STATE_READY por último. Dispara a checagem de duração e a subida de qualidade.
     var readyUrl by run { mutableStateOf<String?>(null) }
     // Fontes já tentadas, addons que falharam e fontes que o player viu serem de outro filme.
@@ -2230,6 +2253,11 @@ internal class PlayerSession(
     fun sourceHeight(): Int {
         val original = if (upscaleLive) exoPlayer.videoFormat?.height ?: 0 else 0
         return if (original > 0) original else exoPlayer.videoSize.height
+    }
+    /** Largura do vídeo que vem do arquivo, com a mesma regra da altura. */
+    fun sourceWidth(): Int {
+        val original = if (upscaleLive) exoPlayer.videoFormat?.width ?: 0 else 0
+        return if (original > 0) original else exoPlayer.videoSize.width
     }
     /** Para e prepara de novo a mesma mídia, no mesmo ponto e com o mesmo play ou pausa. O renderer de vídeo se reinicia e lê os efeitos. */
     private fun reopenForEffects() {

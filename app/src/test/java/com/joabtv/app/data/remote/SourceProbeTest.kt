@@ -40,6 +40,16 @@ class SourceProbeTest {
     private fun mp4(vararg parts: ByteArray) =
         box("ftyp", "isom".toByteArray()) + box("moov", parts.fold(ByteArray(0)) { a, b -> a + b })
 
+    @Test fun faixaPelaLarguraEAltura() {
+        assertEquals(1080, videoRank(1920, 800))
+        assertEquals(2160, videoRank(3840, 1600))
+        assertEquals(720, videoRank(1280, 536))
+        assertEquals(480, videoRank(320, 180))
+        assertEquals(1080, videoRank(0, 1080))
+        assertEquals(720, videoRank(0, 720))
+        assertEquals(0, videoRank(0, 0))
+    }
+
     @Test fun mvhdVersao0() {
         assertEquals(7080.0, mvhdSeconds(mp4(mvhdV0(1000, 7_080_000))), 0.01)
     }

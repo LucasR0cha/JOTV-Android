@@ -224,7 +224,8 @@ class DebridService @Inject constructor(
 
     private fun keyOf(a: DebridAccount, magnet: String, season: Int, episode: Int): String? {
         val s = TorrentMagnet.parse(magnet) ?: return null
-        return "${a.provider.id}:${s.infoHash}:${s.fileIdx}:${s.fileName}:${s.mustInclude}:$season:$episode"
+        // O fim do token separa contas do mesmo serviço (perfis com Real-Debrid diferentes). Fica só na memória.
+        return "${a.provider.id}:${a.token.takeLast(8)}:${s.infoHash}:${s.fileIdx}:${s.fileName}:${s.mustInclude}:$season:$episode"
     }
 
     private fun hashOf(magnetOrHash: String?): String? {
