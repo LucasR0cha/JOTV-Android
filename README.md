@@ -14,7 +14,7 @@ O catálogo vem do TMDB, em português. Os vídeos vêm dos addons e dos plugins
 
 [![Baixar para Android](https://img.shields.io/badge/Android-baixar%20o%20APK-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.37)
 [![Baixar para LG webOS](https://img.shields.io/badge/LG%20webOS-baixar%20o%20IPK-A50034?style=for-the-badge&logo=lg&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.37)
-[![Baixar para Samsung Tizen](https://img.shields.io/badge/Samsung%20Tizen-baixar%20o%20WGT-1428A0?style=for-the-badge&logo=samsung&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.37)
+[![Baixar para Samsung Tizen](https://img.shields.io/badge/Samsung%20Tizen-baixar%20o%20WGT-1428A0?style=for-the-badge&logo=samsung&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/tizen-v1.3.40)
 [![Baixar para Windows](https://img.shields.io/badge/Windows-baixar%20o%20instalador-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.37)
 [![Baixar para Linux](https://img.shields.io/badge/Linux-x64%20e%20ARM64-FCC624?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.11)
 [![Baixar para Roku](https://img.shields.io/badge/Roku-baixar%20o%20ZIP-6C3C97?style=for-the-badge&logo=roku&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.14)
@@ -38,6 +38,15 @@ próprio perfil com lista, histórico e progresso.
 O JOTV não hospeda nem distribui vídeo nenhum. Leia o [aviso legal](#aviso-legal).
 
 ## Novidades
+
+### Samsung Tizen 1.3.40
+
+A Samsung ganhou a Usenet direto no provedor, que a LG, o Android e o computador já tinham. Em Configurações, Usenet (NNTP), você cadastra o provedor e um indexador Newznab, e os lançamentos entram na lista de fontes de cada título, sem debrid. Se a cópia de um indexador falhar no meio do filme, o app passa para a do outro no mesmo ponto. Lançamento em RAR compactado ou com senha ainda não toca.
+A sincronia com outros aparelhos ficou mais fiel. Sair de um vídeo pausado na TV não desfaz mais o que você viu depois no celular, a pausa manda o ponto exato para o Stremio e a Nuvio, e série nova começada em outro aparelho chega ao Continuar assistindo também pelo WeTrakr, pelo Simkl e pelo MDBList.
+O backup feito sem "Incluir chaves e sessões" não leva mais o link da última fonte, e o caminho da API e a prioridade de cada indexador agora vão junto.
+A Usenet rodou no emulador oficial de TV Samsung (Tizen 10) com um provedor de teste. Ainda não foi vista numa TV Samsung de verdade nem com um provedor pago, e em TVs de 2017 e 2018 ela pode não ligar. Nesse caso o app avisa e o resto funciona igual.
+
+[Baixar a Samsung 1.3.40](https://github.com/LucasR0cha/JOTV-Android/releases/tag/tizen-v1.3.40)
 
 ### Roku 1.0.14
 
@@ -184,7 +193,7 @@ de piscar, com uma grade larga e rolagem infinita. O Melhorar imagem agora tamb�
 
 O Windows 0.2.17 e o Linux 0.2.2 levam a interface nova, com tudo o que está acima. O Roku 1.0.4 ganha o pôster personalizado.
 
-[Baixar a v1.0.37](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.37) (Android, LG, Samsung e Windows), [baixar o Linux 0.2.11](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.11) e [baixar o Roku 1.0.14](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.14).
+[Baixar a v1.0.37](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.37) (Android, LG e Windows), [baixar a Samsung 1.3.40](https://github.com/LucasR0cha/JOTV-Android/releases/tag/tizen-v1.3.40), [baixar o Linux 0.2.11](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.11) e [baixar o Roku 1.0.14](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.14).
 
 ### Perfis independentes
 
@@ -743,7 +752,7 @@ Quando não há aviso, o recurso vale em todos os aparelhos. Nas tabelas, **Todo
 | Catálogos dos addons viram fileiras da Início, com o painel Fileiras (busca e Mostrar tipo). O app começa sem addon nenhum | Todos |
 | Real-Debrid (por código ou chave), TorBox e Premiumize. Torrent pronto no debrid vira link direto, com um raio na lista | Todos |
 | Torrent sem debrid, com motor P2P próprio e o vídeo tocando enquanto baixa | Android, LG recente, Windows e Linux (Samsung experimental e desligado, Roku sem P2P) |
-| Usenet direto no provedor NNTP, com indexadores Newznab, prioridade de 1 a 5, resultados iguais juntados e troca de cópia em erro | Android, LG, Windows e Linux |
+| Usenet direto no provedor NNTP, com indexadores Newznab, prioridade de 1 a 5, resultados iguais juntados e troca de cópia em erro | Todos, menos o Roku |
 
 </details>
 
@@ -861,14 +870,14 @@ Também não existem no Roku as fileiras Novos episódios e de trailers, a Minha
 ## Versões compatíveis
 
 Todos os arquivos ficam na página de **[Releases](../../releases)**. Não precisa compilar nada.
-O Android, a LG, a Samsung e o Windows estão na [release v1.0.37](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.37). O Linux e o Roku têm cada um a sua release, a [linux-v0.2.11](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.11) e a [roku-v1.0.14](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.14). As versões do Linux e do Roku têm numeração própria.
+O Android, a LG e o Windows estão na [release v1.0.37](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.37). A Samsung, o Linux e o Roku têm cada um a sua release, a [tizen-v1.3.40](https://github.com/LucasR0cha/JOTV-Android/releases/tag/tizen-v1.3.40), a [linux-v0.2.11](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.11) e a [roku-v1.0.14](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.14). As versões do Linux e do Roku têm numeração própria.
 
 | Aparelho | Arquivo | Versão atual | Sistema mínimo |
 |---|---|---|---|
 | Celular ou tablet Android | `JOTV-v1.0.37.apk` | 1.0.37 | Android 6 ou mais novo |
 | Android TV, Google TV e TV box | `JOTV-v1.0.37.apk` | 1.0.37 | Android TV 6 ou mais novo (APK para ARM e ARM64) |
 | TV LG | `JOTV-webOS-v1.5.54.ipk` | 1.5.54 | webOS 4 ou mais novo, em modo desenvolvedor |
-| TV Samsung | `JOTV-Tizen-v1.3.39.wgt` | 1.3.39 | Tizen 3.0 ou mais novo (TVs de 2017 em diante), em modo desenvolvedor. De 2017 a 2019 abre no modo Tizen Legacy, sem Plugins e P2P |
+| TV Samsung | `JOTV-Tizen-v1.3.40.wgt` | 1.3.40 | Tizen 3.0 ou mais novo (TVs de 2017 em diante), em modo desenvolvedor. De 2017 a 2019 abre no modo Tizen Legacy, sem Plugins e P2P |
 | Windows | `JOTV-Windows-v0.2.29-setup.exe` | 0.2.29 | Windows 10 ou 11 de 64 bits |
 | Linux Intel ou AMD de 64 bits | `JOTV-Linux-v0.2.11-x86_64-setup.run` | 0.2.11 | Desktop com X11 ou XWayland. Player e bibliotecas incluídos |
 | Linux ARM64 ou AArch64 | `JOTV-Linux-v0.2.11-aarch64-setup.run` | 0.2.11 | Desktop com X11 ou XWayland. Player e bibliotecas incluídos |
