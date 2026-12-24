@@ -1,0 +1,248 @@
+{
+  "about": "Endereços que podem levar chave no backup sem chaves, fora os de addon (esses estão em addon-links-backup.json). Fontes de canais, capas, indexadores da Usenet e repositórios de plugins. O teste da web e o do Android leem este mesmo arquivo. raw é o que o app monta antes de tirar os links e clean é o que sai.",
+  "names": [
+    ["Lista da Ana", "http://lista.exemplo.test/ana/SENHA/m3u", "Lista da Ana"],
+    ["lista.exemplo.test", "http://lista.exemplo.test:8080/ana/SENHA/m3u", "lista.exemplo.test"],
+    ["ana", "http://ana:SENHA@lista.exemplo.test:8080/m3u", "lista.exemplo.test:8080"],
+    ["CHAVE", "https://CHAVE:@lista.exemplo.test/m3u", "lista.exemplo.test"],
+    ["CHAVE@lista.exemplo.test", "https://CHAVE@lista.exemplo.test/m3u", "lista.exemplo.test"],
+    ["https://lista.exemplo.test/CHAVE", "https://lista.exemplo.test/CHAVE/api", "lista.exemplo.test"],
+    ["Lista @ Casa", "http://ana:SENHA@lista.exemplo.test/m3u", "Lista @ Casa"],
+    ["", "http://ana:SENHA@lista.exemplo.test/m3u", ""]
+  ],
+  "art": [
+    ["", true],
+    ["https://image.tmdb.org/t/p/w342/capa.jpg", true],
+    ["https://images.metahub.space/poster/small/tt0000001/img", true],
+    ["https://image.tmdb.org/t/p/w342/capa.jpg?chave=CHAVE", false],
+    ["https://image.tmdb.org/t/p/w342/capa.jpg#CHAVE", false],
+    ["https://CHAVE@image.tmdb.org/t/p/w342/capa.jpg", false],
+    ["https://image.tmdb.org.exemplo.test/CHAVE/capa.jpg", false],
+    ["https://capas.exemplo.test/CHAVE/image.tmdb.org/capa.jpg", false],
+    ["https://capas.exemplo.test/CHAVE/capa.jpg", false],
+    ["https://capas.exemplo.test/", false],
+    ["data:image/png;base64,CHAVE", false]
+  ],
+  "indexers": [
+    ["https://indexador.exemplo.test", "https://indexador.exemplo.test"],
+    ["https://indexador.exemplo.test/", "https://indexador.exemplo.test"],
+    ["http://indexador.exemplo.test:8443/api", "http://indexador.exemplo.test:8443/api"],
+    ["https://indexador.exemplo.test/api/", "https://indexador.exemplo.test/api"],
+    ["https://indexador.exemplo.test/api?r=CHAVE&t=search", "https://indexador.exemplo.test/api"],
+    ["https://indexador.exemplo.test/api#CHAVE", "https://indexador.exemplo.test/api"],
+    ["https://indexador.exemplo.test?r=CHAVE", "https://indexador.exemplo.test"],
+    ["https://indexador.exemplo.test/CHAVE/api", "https://indexador.exemplo.test"],
+    ["https://indexador.exemplo.test/api/CHAVE", "https://indexador.exemplo.test"],
+    ["https://indexador.exemplo.test/apiCHAVE", "https://indexador.exemplo.test"],
+    ["https://indexador.exemplo.test\\CHAVE", "https://indexador.exemplo.test"],
+    ["https://ana:SENHA@indexador.exemplo.test/api", "https://indexador.exemplo.test/api"],
+    ["nada", ""]
+  ],
+  "raw": {
+    "watchlist": [
+      { "tmdbId": 10, "type": "movie", "title": "Filme A", "posterUrl": "https://image.tmdb.org/t/p/w342/a.jpg", "backdropUrl": "https://image.tmdb.org/t/p/w1280/a.jpg", "year": "2020", "addedAt": 3000 },
+      { "tmdbId": 11, "type": "series", "title": "Série B", "posterUrl": "https://capas.exemplo.test/CHAVE-CAPA/tt11.jpg", "backdropUrl": "https://image.tmdb.org/t/p/w1280/b.jpg", "year": "2021", "addedAt": 2000 },
+      { "tmdbId": 12, "type": "movie", "title": "Filme C", "posterUrl": "https://images.metahub.space/poster/small/tt12/img", "backdropUrl": "", "year": "2022", "addedAt": 1000 }
+    ],
+    "history": [
+      { "tmdbId": 20, "type": "series", "title": "Série D", "posterUrl": "https://image.tmdb.org/t/p/w342/d.jpg", "backdropUrl": "https://addon.exemplo.test/CHAVE-FUNDO/fundo.jpg", "lastWatchedAt": 3000, "positionMs": 600000, "durationMs": 1500000, "lastEpisode": "T1:E2", "lastSourceUrl": "" },
+      { "tmdbId": 21, "type": "movie", "title": "Filme E", "posterUrl": "https://image.tmdb.org/t/p/w342/e.jpg", "backdropUrl": "https://image.tmdb.org/t/p/w1280/e.jpg", "lastWatchedAt": 2000, "positionMs": 60000, "durationMs": 7200000, "lastEpisode": "", "lastSourceUrl": "" }
+    ],
+    "live": {
+      "sources": [
+        { "id": "s1", "name": "Lista da Ana", "type": "M3U", "url": "http://lista.exemplo.test:8080/ana/SENHA-LISTA/m3u", "server": "", "user": "", "pass": "", "epg": "", "on": true },
+        { "id": "s2", "name": "lista.exemplo.test", "type": "M3U", "url": "http://lista.exemplo.test/get.php?username=ana&password=SENHA-GET&type=m3u_plus", "server": "", "user": "", "pass": "", "epg": "http://lista.exemplo.test/xmltv.php?username=ana&password=SENHA-GET", "on": false },
+        { "id": "s3", "name": "ana", "type": "M3U", "url": "http://ana:SENHA-ARROBA@arroba.exemplo.test/", "server": "", "user": "", "pass": "", "epg": "https://livre.exemplo.test/", "on": true },
+        { "id": "s4", "name": "Consulta", "type": "M3U", "url": "http://consulta.exemplo.test/?token=CHAVE-CONSULTA", "server": "", "user": "", "pass": "", "epg": "", "on": true },
+        { "id": "s5", "name": "Abertos", "type": "M3U", "url": "https://abertos.github.io/iptv/index.m3u", "server": "", "user": "", "pass": "", "epg": "https://abertos.github.io/iptv/guia.xml", "on": true },
+        { "id": "s6", "name": "Com guia", "type": "M3U", "url": "https://raw.githubusercontent.com/abertos/iptv/main/br.m3u", "server": "", "user": "", "pass": "", "epg": "http://guia.exemplo.test/xmltv.php?username=ana&password=SENHA-GUIA", "on": true },
+        { "id": "s7", "name": "xtream.exemplo.test", "type": "XTREAM", "url": "", "server": "http://xtream.exemplo.test:8080", "user": "ana-xtream", "pass": "SENHA-XTREAM", "epg": "http://xtream.exemplo.test:8080/xmltv.php?username=ana&password=SENHA-XTREAM", "on": true },
+        { "id": "s8", "name": "Guia da Ana", "type": "EPG", "url": "http://guia.exemplo.test/SENHA-EPG/guia.xml", "server": "", "user": "", "pass": "", "epg": "", "on": true },
+        { "id": "s9", "name": "Guia aberto", "type": "EPG", "url": "https://abertos.github.io/guia.xml", "server": "", "user": "", "pass": "", "epg": "", "on": true }
+      ],
+      "favorites": ["s1:abc", "s5:def", "s7:101"]
+    },
+    "usenet": {
+      "servers": [{ "host": "news.exemplo.test", "port": 563, "tls": true, "connections": 20, "enabled": true }],
+      "indexers": [
+        { "name": "Indexador da Ana", "url": "https://indexador.exemplo.test/api?r=CHAVE-R", "enabled": true, "apiPath": "/api", "priority": 2 },
+        { "name": "https://caminho.exemplo.test/CHAVE-CAMINHO/api", "url": "https://caminho.exemplo.test/CHAVE-CAMINHO/api", "enabled": true, "apiPath": "/CHAVE-DA-API/api" },
+        { "name": "ana", "url": "https://ana:SENHA-INDEXADOR@usuario.exemplo.test", "enabled": false, "apiPath": "" }
+      ],
+      "userAgent": "JOTV/1.0"
+    },
+    "plugins": {
+      "enabled": true, "autoUpdate": false, "timeout": 45000, "concurrency": 32, "performanceVersion": 1,
+      "repos": [
+        {
+          "url": "https://raw.githubusercontent.com/abertos/plugins/main/manifest.json", "name": "Repositório aberto", "version": "1.0", "description": "Aberto", "kind": "nuvio", "logo": "https://logo.exemplo.test/CHAVE-LOGO.png", "enabled": true, "checkedAt": 5,
+          "providers": [
+            { "id": "um", "name": "Um", "url": "https://raw.githubusercontent.com/abertos/plugins/main/um.js", "logo": "https://logo.exemplo.test/CHAVE-LOGO-UM.png", "enabled": true, "settings": {} },
+            { "id": "dois", "name": "Dois", "url": "https://scripts.exemplo.test/CHAVE-DOIS.js", "enabled": false, "settings": {} }
+          ]
+        },
+        {
+          "url": "https://plugins.exemplo.test/CHAVE-REPO/manifest.json", "name": "Repositório da Ana", "version": "2.0", "kind": "nuvio", "enabled": false,
+          "providers": [{ "id": "tres", "name": "Três", "url": "https://plugins.exemplo.test/CHAVE-REPO/tres.js", "enabled": true, "settings": {} }]
+        },
+        {
+          "url": "https://scripts.exemplo.test/CHAVE-SCRIPT.js", "name": "CHAVE-SCRIPT", "kind": "script", "enabled": true,
+          "providers": [{ "id": "script", "name": "CHAVE-SCRIPT.js", "url": "https://scripts.exemplo.test/CHAVE-SCRIPT.js", "enabled": true, "settings": {} }]
+        },
+        { "url": "https://livre.exemplo.test/manifest.json", "name": "Do site", "kind": "nuvio", "enabled": true, "providers": [] }
+      ]
+    }
+  },
+  "clean": {
+    "watchlist": [
+      { "tmdbId": 10, "type": "movie", "title": "Filme A", "posterUrl": "https://image.tmdb.org/t/p/w342/a.jpg", "backdropUrl": "https://image.tmdb.org/t/p/w1280/a.jpg", "year": "2020", "addedAt": 3000 },
+      { "tmdbId": 11, "type": "series", "title": "Série B", "posterUrl": "", "backdropUrl": "", "year": "2021", "addedAt": 2000 },
+      { "tmdbId": 12, "type": "movie", "title": "Filme C", "posterUrl": "https://images.metahub.space/poster/small/tt12/img", "backdropUrl": "", "year": "2022", "addedAt": 1000 }
+    ],
+    "history": [
+      { "tmdbId": 20, "type": "series", "title": "Série D", "posterUrl": "", "backdropUrl": "", "lastWatchedAt": 3000, "positionMs": 600000, "durationMs": 1500000, "lastEpisode": "T1:E2", "lastSourceUrl": "" },
+      { "tmdbId": 21, "type": "movie", "title": "Filme E", "posterUrl": "https://image.tmdb.org/t/p/w342/e.jpg", "backdropUrl": "https://image.tmdb.org/t/p/w1280/e.jpg", "lastWatchedAt": 2000, "positionMs": 60000, "durationMs": 7200000, "lastEpisode": "", "lastSourceUrl": "" }
+    ],
+    "live": {
+      "sources": [
+        { "id": "s1", "name": "Lista da Ana", "type": "M3U", "url": "", "server": "", "user": "", "pass": "", "epg": "", "on": true, "host": "lista.exemplo.test:8080" },
+        { "id": "s2", "name": "lista.exemplo.test", "type": "M3U", "url": "", "server": "", "user": "", "pass": "", "epg": "", "on": false, "host": "lista.exemplo.test" },
+        { "id": "s3", "name": "arroba.exemplo.test", "type": "M3U", "url": "", "server": "", "user": "", "pass": "", "epg": "", "on": true, "host": "arroba.exemplo.test" },
+        { "id": "s4", "name": "Consulta", "type": "M3U", "url": "", "server": "", "user": "", "pass": "", "epg": "", "on": true, "host": "consulta.exemplo.test" },
+        { "id": "s5", "name": "Abertos", "type": "M3U", "url": "https://abertos.github.io/iptv/index.m3u", "server": "", "user": "", "pass": "", "epg": "https://abertos.github.io/iptv/guia.xml", "on": true },
+        { "id": "s6", "name": "Com guia", "type": "M3U", "url": "https://raw.githubusercontent.com/abertos/iptv/main/br.m3u", "server": "", "user": "", "pass": "", "epg": "", "on": true, "noGuide": "guia.exemplo.test" },
+        { "id": "s7", "name": "xtream.exemplo.test", "type": "XTREAM", "url": "", "server": "", "user": "", "pass": "", "epg": "", "on": true, "host": "xtream.exemplo.test:8080" },
+        { "id": "s8", "name": "Guia da Ana", "type": "EPG", "url": "", "server": "", "user": "", "pass": "", "epg": "", "on": true, "host": "guia.exemplo.test" },
+        { "id": "s9", "name": "Guia aberto", "type": "EPG", "url": "https://abertos.github.io/guia.xml", "server": "", "user": "", "pass": "", "epg": "", "on": true }
+      ],
+      "favorites": ["s1:abc", "s5:def", "s7:101"]
+    },
+    "usenet": {
+      "servers": [{ "host": "news.exemplo.test", "port": 563, "tls": true, "connections": 20, "enabled": true }],
+      "indexers": [
+        { "name": "Indexador da Ana", "url": "https://indexador.exemplo.test/api", "enabled": true, "apiPath": "/api", "priority": 2 },
+        { "name": "caminho.exemplo.test", "url": "https://caminho.exemplo.test", "enabled": true },
+        { "name": "usuario.exemplo.test", "url": "https://usuario.exemplo.test", "enabled": false, "apiPath": "" }
+      ],
+      "userAgent": "JOTV/1.0"
+    },
+    "plugins": {
+      "enabled": true, "autoUpdate": false, "timeout": 45000, "concurrency": 32, "performanceVersion": 1,
+      "repos": [
+        { "url": "https://raw.githubusercontent.com/abertos/plugins/main/manifest.json", "name": "Repositório aberto", "enabled": true, "providers": [{ "id": "um", "enabled": true }, { "id": "dois", "enabled": false }] },
+        { "url": "https://livre.exemplo.test/manifest.json", "name": "Do site", "enabled": true, "providers": [] }
+      ],
+      "noLinks": [
+        { "host": "plugins.exemplo.test", "at": 1, "name": "Repositório da Ana", "enabled": false, "providers": [{ "id": "tres", "enabled": true }] },
+        { "host": "scripts.exemplo.test", "at": 2, "name": "scripts.exemplo.test", "enabled": true, "providers": [{ "id": "script", "enabled": true }] }
+      ]
+    }
+  },
+  "linkless": {
+    "sources": ["lista.exemplo.test:8080", "lista.exemplo.test", "arroba.exemplo.test", "consulta.exemplo.test", "xtream.exemplo.test:8080", "guia.exemplo.test"],
+    "repos": ["plugins.exemplo.test", "scripts.exemplo.test"]
+  },
+  "restore": [
+    {
+      "case": "aparelho vazio",
+      "about": "Só entra o que tem endereço público. guides são guias, que a web não tem como receber e por isso não cita.",
+      "mine": { "sources": [], "repos": [] },
+      "sources": [
+        ["s5", "https://abertos.github.io/iptv/index.m3u", "", "", "https://abertos.github.io/iptv/guia.xml"],
+        ["s6", "https://raw.githubusercontent.com/abertos/iptv/main/br.m3u", "", "", ""],
+        ["s9", "https://abertos.github.io/guia.xml", "", "", ""]
+      ],
+      "repos": [["https://raw.githubusercontent.com/abertos/plugins/main/manifest.json", true], ["https://livre.exemplo.test/manifest.json", true]],
+      "missing": { "sources": ["lista.exemplo.test:8080", "lista.exemplo.test", "arroba.exemplo.test", "consulta.exemplo.test", "xtream.exemplo.test:8080"], "repos": ["plugins.exemplo.test", "scripts.exemplo.test"] },
+      "guides": ["guia.exemplo.test", "guia.exemplo.test"]
+    },
+    {
+      "case": "o mesmo aparelho",
+      "about": "Cada fonte e cada repositório volta com o endereço daqui, na ordem do backup, e nada falta.",
+      "mine": "raw",
+      "sources": [
+        ["s1", "http://lista.exemplo.test:8080/ana/SENHA-LISTA/m3u", "", "", ""],
+        ["s2", "http://lista.exemplo.test/get.php?username=ana&password=SENHA-GET&type=m3u_plus", "", "", "http://lista.exemplo.test/xmltv.php?username=ana&password=SENHA-GET"],
+        ["s3", "http://ana:SENHA-ARROBA@arroba.exemplo.test/", "", "", "https://livre.exemplo.test/"],
+        ["s4", "http://consulta.exemplo.test/?token=CHAVE-CONSULTA", "", "", ""],
+        ["s5", "https://abertos.github.io/iptv/index.m3u", "", "", "https://abertos.github.io/iptv/guia.xml"],
+        ["s6", "https://raw.githubusercontent.com/abertos/iptv/main/br.m3u", "", "", ""],
+        ["s7", "", "http://xtream.exemplo.test:8080", "ana-xtream", "http://xtream.exemplo.test:8080/xmltv.php?username=ana&password=SENHA-XTREAM"],
+        ["s8", "http://guia.exemplo.test/SENHA-EPG/guia.xml", "", "", ""],
+        ["s9", "https://abertos.github.io/guia.xml", "", "", ""]
+      ],
+      "repos": [
+        ["https://raw.githubusercontent.com/abertos/plugins/main/manifest.json", true],
+        ["https://plugins.exemplo.test/CHAVE-REPO/manifest.json", false],
+        ["https://scripts.exemplo.test/CHAVE-SCRIPT.js", true],
+        ["https://livre.exemplo.test/manifest.json", true]
+      ],
+      "missing": { "sources": [], "repos": [] },
+      "guides": []
+    },
+    {
+      "case": "outro aparelho com parte das fontes",
+      "about": "Outro id e outra conta no mesmo site servem. Lista de endereço público não é a que veio sem o link, nem fonte de outro tipo. Repositório casa por site e nome.",
+      "mine": {
+        "sources": [
+          { "id": "t4", "name": "Conta", "type": "XTREAM", "url": "", "server": "http://arroba.exemplo.test", "user": "bia", "pass": "SENHA-BIA", "epg": "", "on": true },
+          { "id": "t1", "name": "Casa", "type": "M3U", "url": "http://LISTA.exemplo.test:8080/bia/SENHA-BIA/m3u", "server": "", "user": "", "pass": "", "epg": "", "on": true },
+          { "id": "t2", "name": "Painel", "type": "XTREAM", "url": "", "server": "http://xtream.exemplo.test:8080", "user": "bia", "pass": "SENHA-BIA", "epg": "", "on": true },
+          { "id": "t3", "name": "Aberta", "type": "M3U", "url": "http://consulta.exemplo.test/", "server": "", "user": "", "pass": "", "epg": "", "on": true }
+        ],
+        "repos": [
+          { "url": "https://plugins.exemplo.test/CHAVE-BIA/manifest.json", "name": "Outro repositório", "kind": "nuvio", "enabled": true, "providers": [] },
+          { "url": "https://scripts.exemplo.test/CHAVE-BIA.js", "name": "CHAVE-BIA", "kind": "script", "enabled": false, "providers": [] }
+        ]
+      },
+      "sources": [
+        ["s1", "http://LISTA.exemplo.test:8080/bia/SENHA-BIA/m3u", "", "", ""],
+        ["s5", "https://abertos.github.io/iptv/index.m3u", "", "", "https://abertos.github.io/iptv/guia.xml"],
+        ["s6", "https://raw.githubusercontent.com/abertos/iptv/main/br.m3u", "", "", ""],
+        ["s7", "", "http://xtream.exemplo.test:8080", "bia", ""],
+        ["s9", "https://abertos.github.io/guia.xml", "", "", ""]
+      ],
+      "repos": [
+        ["https://raw.githubusercontent.com/abertos/plugins/main/manifest.json", true],
+        ["https://scripts.exemplo.test/CHAVE-BIA.js", true],
+        ["https://livre.exemplo.test/manifest.json", true]
+      ],
+      "missing": { "sources": ["lista.exemplo.test", "arroba.exemplo.test", "consulta.exemplo.test"], "repos": ["plugins.exemplo.test"] },
+      "guides": ["guia.exemplo.test", "guia.exemplo.test"]
+    },
+    {
+      "case": "duas listas do mesmo site",
+      "about": "O id igual vale mais que a ordem, e cada fonte daqui serve uma vez só.",
+      "file": {
+        "live": {
+          "sources": [
+            { "id": "a", "name": "A", "type": "M3U", "url": "", "epg": "", "on": true, "host": "dupla.exemplo.test" },
+            { "id": "b", "name": "B", "type": "M3U", "url": "", "epg": "", "on": true, "host": "dupla.exemplo.test" },
+            { "id": "c", "name": "C", "type": "M3U", "url": "", "epg": "", "on": true, "host": "dupla.exemplo.test" }
+          ],
+          "favorites": []
+        }
+      },
+      "mine": {
+        "sources": [
+          { "id": "b", "name": "B", "type": "M3U", "url": "http://dupla.exemplo.test/b/SENHA", "epg": "", "on": true },
+          { "id": "x", "name": "X", "type": "M3U", "url": "http://dupla.exemplo.test/x/SENHA", "epg": "", "on": true }
+        ],
+        "repos": []
+      },
+      "sources": [["a", "http://dupla.exemplo.test/x/SENHA", "", "", ""], ["b", "http://dupla.exemplo.test/b/SENHA", "", "", ""]],
+      "repos": [],
+      "missing": { "sources": ["dupla.exemplo.test"], "repos": [] },
+      "guides": []
+    }
+  ],
+  "texts": [
+    { "missing": { "addons": [], "sources": [], "repos": [] }, "items": "", "text": "" },
+    { "missing": { "addons": ["a.test"], "sources": [], "repos": [] }, "items": "1 addon", "text": "1 addon (a.test) veio sem o link, que pode levar chave. Adicione de novo depois de restaurar." },
+    { "missing": { "addons": ["a.test", "a.test"], "sources": [], "repos": [] }, "items": "2 addons", "text": "2 addons (a.test) vieram sem o link, que pode levar chave. Adicione de novo depois de restaurar." },
+    { "missing": { "addons": ["a.test", "b.test", "c.test", "d.test"], "sources": [], "repos": [] }, "items": "4 addons", "text": "4 addons (a.test, b.test, c.test e mais 1) vieram sem o link, que pode levar chave. Adicione de novo depois de restaurar." },
+    { "missing": { "addons": [], "sources": ["a.test"], "repos": [] }, "items": "1 fonte de canais", "text": "1 fonte de canais (a.test) veio sem o link, que pode levar chave. Adicione de novo depois de restaurar." },
+    { "missing": { "addons": ["a.test"], "sources": [], "repos": ["b.test"] }, "items": "1 addon e 1 repositório de plugins", "text": "1 addon (a.test) e 1 repositório de plugins (b.test) vieram sem o link, que pode levar chave. Adicione de novo depois de restaurar." },
+    { "missing": { "addons": ["a.test", "b.test", "c.test", "d.test", "e.test"], "sources": ["f.test", "g.test"], "repos": ["h.test", "i.test", "j.test"] }, "items": "5 addons, 2 fontes de canais e 3 repositórios de plugins", "text": "5 addons (a.test, b.test, c.test e mais 2), 2 fontes de canais (f.test e g.test) e 3 repositórios de plugins (h.test, i.test e j.test) vieram sem o link, que pode levar chave. Adicione de novo depois de restaurar." }
+  ]
+}

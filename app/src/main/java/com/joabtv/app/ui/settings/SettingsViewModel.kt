@@ -302,6 +302,9 @@ class SettingsViewModel @Inject constructor(
 
     suspend fun exportBackupJson(includeSecrets: Boolean): String = backupRepo.exportJson(includeSecrets)
 
+    /** O que o backup leva sem o link quando as chaves ficam de fora. */
+    fun backupLinkless(): com.joabtv.app.data.backup.Linkless = backupRepo.linkless()
+
     /**
      * Plano B para aparelho sem seletor de arquivos (TV box, por exemplo). Downloads é pasta que outros apps leem, então o
      * arquivo sai sempre sem chaves e sessões. Quem quer levar as chaves usa o Wi-Fi direto.
@@ -344,8 +347,12 @@ class SettingsViewModel @Inject constructor(
             res.fold(
                 onSuccess = { s ->
                     reloadStateAfterRestore()
-                    val base = "Backup restaurado (${s.addons} addons, ${s.history} progresso, ${s.watchlist} na lista)"
-                    _backupMessage.value = if (s.pluginErrors > 0) "$base com ${s.pluginErrors} falha de plugin" else base
+                    // O Toast do Android 12 em diante mostra só duas linhas. Com item faltando os números saem para o aviso caber.
+                    val base = if (s.missing.size > 0) "Backup restaurado"
+                        else "Backup restaurado (${s.addons} addons, ${s.history} progresso, ${s.watchlist} na lista)"
+                    val done = if (s.pluginErrors > 0) "$base com ${s.pluginErrors} falha de plugin" else base
+                    _backupMessage.value = if (s.missing.size == 0) done
+                        else "$done. Falta adicionar ${s.missing.size} ${if (s.missing.size == 1) "item" else "itens"} de novo"
                 },
                 onFailure = { e ->
                     _backupMessage.value = e.message ?: "Falha ao restaurar o backup."

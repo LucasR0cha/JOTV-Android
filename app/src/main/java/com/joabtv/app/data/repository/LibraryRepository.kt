@@ -208,12 +208,13 @@ class LibraryRepository @Inject constructor(
         emit(HistoryChange.Progress(pid, item.tmdbId, item.type.name))
     }
 
-    /** Salva SÓ a posição/fonte (chamado pelo player periodicamente e ao sair). */
+    /** Salva SÓ a posição/fonte (chamado pelo player periodicamente, ao pausar e ao sair). [stopped] vai no aviso para o sync. */
     suspend fun saveProgress(
         tmdbId: Int, type: String, title: String, posterUrl: String,
         positionMs: Long, durationMs: Long, lastEpisode: String, lastSourceUrl: String,
         lastAddon: String = "",
         profileId: String? = null,
+        stopped: Boolean = false,
     ) {
         val targetPid = profileId ?: pid
         prefs.setHistoryHidden(unhidePlayback(prefs.historyHidden(targetPid), playbackKey(tmdbId, type)), targetPid)
@@ -234,7 +235,7 @@ class LibraryRepository @Inject constructor(
             )
         )
         rememberCompletion(targetPid, tmdbId, type, lastEpisode.ifBlank { prev?.lastEpisode.orEmpty() }, positionMs, durationMs)
-        emit(HistoryChange.Progress(targetPid, tmdbId, type))
+        emit(HistoryChange.Progress(targetPid, tmdbId, type, stopped))
     }
 
     /**
@@ -282,6 +283,9 @@ class LibraryRepository @Inject constructor(
         watchlistDao.add(WatchlistEntity(target, tmdbId, type, title, posterUrl, year, addedAt.takeIf { it > 0 } ?: System.currentTimeMillis()))
         return true
     }
+
+    /** Guarda a capa de um título que está na Minha Lista sem ela. */
+    suspend fun fillListPoster(item: WatchlistEntity, url: String) = watchlistDao.fillPoster(item.profileId, item.tmdbId, item.type, url)
 
     /** Remove UM item do "continuar assistindo". */
     suspend fun removePlayback(tmdbId: Int, type: String, profileId: String? = null, silent: Boolean = false) {

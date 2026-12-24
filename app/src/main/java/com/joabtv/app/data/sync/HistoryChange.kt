@@ -8,7 +8,8 @@ package com.joabtv.app.data.sync
 sealed interface HistoryChange {
     val profileId: String
 
-    data class Progress(override val profileId: String, val tmdbId: Int, val type: String) : HistoryChange
+    /** [stopped] diz que o player parou (pausa ou saída). Esse ponto sobe logo, sem o piso de quem ainda está tocando. */
+    data class Progress(override val profileId: String, val tmdbId: Int, val type: String, val stopped: Boolean = false) : HistoryChange
     data class Watched(override val profileId: String, val tmdbId: Int, val season: Int, val episode: Int, val on: Boolean) : HistoryChange
 
     /** Vários episódios de uma série marcados de uma vez (temporada inteira). Um aviso só, para não estourar o buffer. */

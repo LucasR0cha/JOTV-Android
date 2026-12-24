@@ -10,6 +10,7 @@ import com.joabtv.app.data.local.AddonEntry
 import com.joabtv.app.data.local.InterfaceMotion
 import com.joabtv.app.data.local.PlatformPrefs
 import com.joabtv.app.data.local.SubLangs
+import com.joabtv.app.data.local.entity.MovieHistoryEntity
 import com.joabtv.app.data.plugins.PluginRepository
 import com.joabtv.app.data.repository.LibraryRepository
 import com.joabtv.app.data.live.LiveCredentials
@@ -46,6 +47,8 @@ data class BackupPreview(
     val collections: Int,
     val hasSecrets: Boolean,
     val rawText: String,
+    /** O que veio sem o link e este aparelho não tem (ver [BackupLinks]). */
+    val missing: Linkless = Linkless(),
 )
 
 data class BackupSummary(
@@ -56,6 +59,8 @@ data class BackupSummary(
     val collections: Int,
     val pluginErrors: Int,
     val secretsRestored: Boolean,
+    /** O que a pessoa precisa adicionar de novo. */
+    val missing: Linkless = Linkless(),
 )
 
 @Singleton
@@ -122,22 +127,7 @@ class AppBackupRepository @Inject constructor(
         root.put("watchlist", wlArr)
 
         val histArr = JSONArray()
-        library.recentlyPlayed().first().forEach { h ->
-            histArr.put(
-                JSONObject()
-                    .put("tmdbId", h.tmdbId)
-                    .put("type", toWebMediaType(h.type))
-                    .put("title", h.title)
-                    .put("posterUrl", h.posterUrl)
-                    .put("backdropUrl", "")
-                    .put("lastWatchedAt", h.lastWatchedAt)
-                    .put("positionMs", h.positionMs)
-                    .put("durationMs", h.durationMs)
-                    .put("lastEpisode", h.lastEpisode)
-                    .put("lastSourceUrl", h.lastSourceUrl)
-                    .put("lastAddon", h.lastAddon)
-            )
-        }
+        library.recentlyPlayed().first().forEach { histArr.put(historyItem(it, includeSecrets)) }
         root.put("history", histArr)
 
         val watchedObj = JSONObject()
@@ -159,11 +149,11 @@ class AppBackupRepository @Inject constructor(
         root.put("homeCatalogs", prefs.exportHomeCatalogsJson())
         root.put("homeLayout", prefs.exportHomeLayoutJson())
         // Versão 2. Fontes ao vivo e catálogo JOTV passaram a ser do perfil e vão com ele.
-        root.put("live", live.exportBackupJson(includeSecrets))
+        root.put("live", live.exportBackupJson())
         root.put("catalogOn", prefs.catalogOn)
         // Usenet (NNTP) do perfil, no formato que a web também lê. Usuário, senha e chave só vão no bloco de chaves.
         val usenetCfg = usenet.config.value
-        usenetPublic(usenetCfg)?.let { root.put("usenet", it) }
+        usenetPublic(usenetCfg, raw = !includeSecrets)?.let { root.put("usenet", it) }
 
         val app = prefs.appearance
         root.put("prefs", JSONObject().apply {
@@ -204,7 +194,7 @@ class AppBackupRepository @Inject constructor(
                 put("debrid", debrid.exportBackupJson())
                 usenetSecrets(usenetCfg)?.let { put("usenet", it) }
             })
-        }
+        } else BackupLinks.dropLinks(root)
 
         check(prefs.profileId.value == profile) { "O perfil mudou. Exporte novamente" }
         root.toString(2)
@@ -217,6 +207,9 @@ class AppBackupRepository @Inject constructor(
         require(root.optString("format") == FORMAT) { "Este arquivo não é um backup do JoabTV." }
         val version = root.optInt("version", 0)
         require(version in 1..VERSION) { "Backup de versão mais nova. Atualize o app." }
+        val addons = BackupLinks.count(root)
+        val pluginRepos = BackupLinks.repoCount(root)
+        val missing = restoreLinks(root)
 
         val watchedObj = root.optJSONObject("watched")
         var watchedSeries = 0
@@ -232,7 +225,6 @@ class AppBackupRepository @Inject constructor(
             }
         }
 
-        val pluginRepos = root.optJSONObject("plugins")?.optJSONArray("repos")?.length() ?: 0
         val sec = root.optJSONObject("secrets")
         val hasSecrets = sec != null && (
             sec.optString("tmdbKey").isNotBlank() ||
@@ -246,7 +238,7 @@ class AppBackupRepository @Inject constructor(
             platform = root.optString("platform"),
             profileName = root.optJSONObject("profile")?.optString("name")?.ifBlank { "Principal" } ?: "Principal",
             exportedAt = root.optLong("exportedAt", 0L),
-            addons = root.optJSONArray("addons")?.length() ?: 0,
+            addons = addons,
             pluginRepos = pluginRepos,
             watchlist = root.optJSONArray("watchlist")?.length() ?: 0,
             history = root.optJSONArray("history")?.length() ?: 0,
@@ -256,8 +248,22 @@ class AppBackupRepository @Inject constructor(
             collections = root.optJSONArray("collections")?.length() ?: 0,
             hasSecrets = hasSecrets,
             rawText = text,
+            missing = missing,
         )
     }
+
+    /** O que veio sem o link volta com o que este aparelho tem. Daqui em diante o backup está no formato de sempre. */
+    private fun restoreLinks(root: JSONObject): Linkless =
+        BackupLinks.restoreLinks(root, prefs.addonEntries, prefs.exportHomeCatalogsJson(), prefs.exportHomeLayoutJson(), localSources(), localRepos())
+
+    private fun localSources(): JSONArray = live.exportBackupJson().getJSONArray("sources")
+
+    /** Só o que reconhece o repositório. O plugins.backup() leva todos os provedores e é pesado para a tela esperar. */
+    private fun localRepos(): JSONArray =
+        JSONArray(plugins.state.value.repos.map { JSONObject().put("url", it.url).put("name", it.name).put("kind", it.kind) })
+
+    /** O que o backup deste perfil leva sem o link quando as chaves ficam de fora. */
+    fun linkless(): Linkless = BackupLinks.linkless(prefs.addonEntries.map { it.url }, localSources(), localRepos())
 
     suspend fun importJson(text: String, restoreSecrets: Boolean = true): Result<BackupSummary> =
         withContext(Dispatchers.IO) {
@@ -266,6 +272,7 @@ class AppBackupRepository @Inject constructor(
                 val profile = prefs.profileId.value
                 fun checkProfile() = check(prefs.profileId.value == profile) { "O perfil mudou. Restaure novamente no perfil desejado" }
                 val root = JSONObject(text)
+                val missing = restoreLinks(root)
                 // Perfil que usa os dados de outro deixa de usar (vira cópia) nas categorias que o backup grava,
                 // senão a restauração sobrescreveria o dono.
                 val writes = buildList {
@@ -333,8 +340,9 @@ class AppBackupRepository @Inject constructor(
                             lastEpisode = o.optString("lastEpisode"),
                             watchedAt = o.optLong("lastWatchedAt", System.currentTimeMillis()),
                             profileId = profile,
-                            lastSourceUrl = o.optString("lastSourceUrl"),
-                            lastAddon = o.optString("lastAddon"),
+                            // Backup sem chaves vem sem o link. Nulo mantém o que este aparelho já tem para o mesmo episódio.
+                            lastSourceUrl = o.optString("lastSourceUrl").ifBlank { null },
+                            lastAddon = o.optString("lastAddon").ifBlank { null },
                         )
                         if (updated) histCount++
                     }
@@ -467,6 +475,7 @@ class AppBackupRepository @Inject constructor(
                     collections = collectionsCount,
                     pluginErrors = pluginErrors,
                     secretsRestored = secretsRestored,
+                    missing = missing,
                 )
             }
         }
@@ -519,45 +528,68 @@ class AppBackupRepository @Inject constructor(
         return false
     }
 
-    private fun toWebMediaType(type: String): String =
-        if (type.equals("SERIES", ignoreCase = true) || type.equals("tv", ignoreCase = true)) "series" else "movie"
-
     private fun toAndroidMediaType(type: String): String =
         if (type.equals("series", ignoreCase = true) || type.equals("tv", ignoreCase = true)) "SERIES" else "MOVIE"
 
     companion object {
         /**
          * Backup que pode ir para uma pasta que outros apps leem. Sem o bloco de chaves (Trakt, debrid, trackers, TMDB, Usenet),
-         * sem senha de fonte ao vivo e sem usuário, senha ou chave da Usenet fora dele. JSON que não se lê também fica de fora.
+         * sem usuário, senha ou chave da Usenet fora dele, sem link de fonte no histórico e sem nenhum endereço que possa levar chave
+         * (ver [BackupLinks.clean]). JSON que não se lê também fica de fora.
          */
         fun publicSafe(content: String): Boolean = runCatching {
             val root = JSONObject(content)
-            if (root.has("secrets")) return@runCatching false
+            if (root.has("secrets") || !BackupLinks.clean(root)) return@runCatching false
+            val history = root.optJSONArray("history") ?: JSONArray()
+            if ((0 until history.length()).any { i ->
+                    history.optJSONObject(i)?.let { it.optString("lastSourceUrl").isNotEmpty() || BackupLinks.linkName(it.optString("lastAddon")) } == true
+                }) return@runCatching false
             root.optJSONObject("usenet")?.let { u ->
                 val servers = u.optJSONArray("servers") ?: JSONArray()
                 val indexers = u.optJSONArray("indexers") ?: JSONArray()
                 if ((0 until servers.length()).any { i -> servers.optJSONObject(i)?.let { s -> SERVER_SECRETS.any { s.optString(it).isNotEmpty() } } == true }) return@runCatching false
-                if ((0 until indexers.length()).any { i ->
-                        indexers.optJSONObject(i)?.let { x -> INDEXER_SECRETS.any { x.optString(it).isNotEmpty() } || LiveCredentials.strip(x.optString("url")) != x.optString("url") } == true
-                    }) return@runCatching false
+                if ((0 until indexers.length()).any { i -> indexers.optJSONObject(i)?.let { x -> INDEXER_SECRETS.any { x.optString(it).isNotEmpty() } } == true }) return@runCatching false
             }
-            val sources = root.optJSONObject("live")?.optJSONArray("sources") ?: return@runCatching true
-            (0 until sources.length()).none { sources.optJSONObject(it)?.optString("pass").orEmpty().isNotEmpty() }
+            true
         }.getOrDefault(false)
 
         // Campos de segredo da Usenet, no formato do backup e no interno (UsenetConfig.toJson).
         private val SERVER_SECRETS = listOf("user", "password", "u", "pw")
         private val INDEXER_SECRETS = listOf("apiKey", "k")
 
-        /** Usenet sem segredo, no formato que a web também lê (servidor, porta, TLS, conexões, nome e endereço do indexador). */
-        fun usenetPublic(c: UsenetConfig): JSONObject? {
+        private fun toWebMediaType(type: String): String =
+            if (type.equals("SERIES", ignoreCase = true) || type.equals("tv", ignoreCase = true)) "series" else "movie"
+
+        /**
+         * Um título do Continuar assistindo. O link da última fonte leva a chave do indexador (nntp://nzb guarda o endereço do NZB)
+         * ou a do debrid, então só vai junto com as chaves. Sem ele a pessoa continua do mesmo ponto e o app escolhe a fonte.
+         * O nome do addon segue a mesma regra quando é pedaço do link dele.
+         */
+        fun historyItem(h: MovieHistoryEntity, includeSecrets: Boolean): JSONObject = JSONObject()
+            .put("tmdbId", h.tmdbId)
+            .put("type", toWebMediaType(h.type))
+            .put("title", h.title)
+            .put("posterUrl", h.posterUrl)
+            .put("backdropUrl", "")
+            .put("lastWatchedAt", h.lastWatchedAt)
+            .put("positionMs", h.positionMs)
+            .put("durationMs", h.durationMs)
+            .put("lastEpisode", h.lastEpisode)
+            .put("lastSourceUrl", if (includeSecrets) h.lastSourceUrl else "")
+            .put("lastAddon", if (includeSecrets || !BackupLinks.linkName(h.lastAddon)) h.lastAddon else "")
+
+        /**
+         * Usenet sem segredo, no formato que a web também lê (servidor, porta, TLS, conexões, nome e endereço do indexador).
+         * No backup sem chaves o endereço sai daqui inteiro ([raw]) e quem limpa é o [BackupLinks.dropLinks].
+         */
+        fun usenetPublic(c: UsenetConfig, raw: Boolean = false): JSONObject? {
             if (c.servers.isEmpty() && c.indexers.isEmpty() && c.userAgent.isBlank()) return null
             return JSONObject()
                 .put("servers", JSONArray(c.servers.map {
                     JSONObject().put("host", it.host).put("port", it.port).put("tls", it.tls).put("connections", it.connections).put("enabled", it.enabled)
                 }))
                 .put("indexers", JSONArray(c.indexers.map { x ->
-                    JSONObject().put("name", x.name).put("url", LiveCredentials.strip(x.url)).put("enabled", x.enabled).also { o ->
+                    JSONObject().put("name", x.name).put("url", if (raw) x.url else LiveCredentials.strip(x.url)).put("enabled", x.enabled).also { o ->
                         x.apiPath?.let { o.put("apiPath", it) }
                         if (x.priority > 1) o.put("priority", x.priority)
                     }
@@ -574,11 +606,13 @@ class AppBackupRepository @Inject constructor(
         }
 
         private fun sameUrl(a: String, b: String) = LiveCredentials.strip(a).equals(LiveCredentials.strip(b), ignoreCase = true)
+        /** Indexador que veio de um backup sem chaves, só com o site. Vale por qualquer um do mesmo site, porque o caminho dele ficou para trás. */
+        private fun onlySite(url: String, apiKey: String) = apiKey.isEmpty() && BackupLinks.openIndexer(url) == url
 
         /**
          * Usenet do backup sobre a do perfil. Soma o que falta e não apaga nada. Provedor igual (servidor e porta, e o mesmo usuário
-         * quando os dois têm) e indexador igual (endereço sem a chave) só ganham a senha ou a chave que faltava. Sem [sec] o que entra
-         * fica desligado, porque provedor sem senha e indexador sem chave só dariam erro.
+         * quando os dois têm) e indexador igual (endereço sem a chave, ou o mesmo site quando um deles veio só com o site) só ganham a
+         * senha ou a chave que faltava. Sem [sec] o que entra fica desligado, porque provedor sem senha e indexador sem chave só dariam erro.
          */
         fun mergeUsenet(cur: UsenetConfig, pub: JSONObject, sec: JSONObject?): UsenetConfig {
             val servers = cur.servers.toMutableList()
@@ -608,14 +642,17 @@ class AppBackupRepository @Inject constructor(
                 val url = (k?.optString("url")?.takeIf { it.isNotBlank() } ?: p.optString("url")).trim().take(300)
                 if (!Regex("^https?://\\S+$", RegexOption.IGNORE_CASE).matches(url)) continue
                 val apiKey = k?.optString("apiKey").orEmpty().trim().take(200)
-                val same = indexers.indexOfFirst { sameUrl(it.url, url) }
+                val apiPath = if (p.has("apiPath")) p.optString("apiPath").trim().take(100) else null
+                val bare = onlySite(url, apiKey)
+                val same = indexers.indexOfFirst { sameUrl(it.url, url) }.takeIf { it >= 0 }
+                    ?: indexers.indexOfFirst { (bare || onlySite(it.url, it.apiKey)) && BackupLinks.site(it.url) == BackupLinks.site(url) }
                 if (same >= 0) {
                     val x = indexers[same]
-                    if (x.apiKey.isEmpty() && apiKey.isNotEmpty()) indexers[same] = x.copy(apiKey = apiKey, url = url)
+                    if (x.apiKey.isEmpty() && apiKey.isNotEmpty()) indexers[same] = x.copy(apiKey = apiKey, url = url, apiPath = apiPath ?: x.apiPath)
                     continue
                 }
                 indexers += UsenetIndexer(p.optString("name").take(60).ifBlank { url.take(60) }, url, apiKey, p.optBoolean("enabled", true) && apiKey.isNotEmpty(),
-                    if (p.has("apiPath")) p.optString("apiPath").trim().take(100) else null, p.optInt("priority", 1).coerceIn(1, 5))
+                    apiPath, p.optInt("priority", 1).coerceIn(1, 5))
             }
             return UsenetConfig(servers, indexers, cur.userAgent.ifBlank { NewznabClient.cleanUserAgent(pub.optString("userAgent")) })
         }

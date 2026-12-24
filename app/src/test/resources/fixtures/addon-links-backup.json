@@ -1,0 +1,260 @@
+{
+  "about": "Links de addon no backup sem chaves. O mesmo arquivo serve ao BackupLinksTest.kt e ao tests/backup-and-history-contract.test.cjs. Sites, nomes e chaves são inventados.",
+  "links": [
+    ["https://livre.exemplo.test/manifest.json", true],
+    ["https://livre.exemplo.test:8443/manifest.json", true],
+    ["http://192.168.1.10:7000/manifest.json", true],
+    ["HTTPS://Livre.Exemplo.Test/MANIFEST.JSON", true],
+    ["https://livre.exemplo.test", true],
+    ["https://livre.exemplo.test/", true],
+    ["https://[2001:db8::1]:7000/manifest.json", true],
+    ["https://raw.githubusercontent.com/abertos/addon/main/manifest.json", true],
+    ["https://abertos.github.io/addon/manifest.json", true],
+    ["https://abertos.github.io/addon", true],
+    ["https://raw.githubusercontent.com/abertos/addon/main/manifest.json?token=CHAVE", false],
+    ["https://CHAVE@raw.githubusercontent.com/abertos/addon/main/manifest.json", false],
+    ["https://raw.githubusercontent.com/abertos/addon|CHAVE/manifest.json", false],
+    ["https://gist.githubusercontent.com/ana/CHAVE/raw/manifest.json", false],
+    ["https://raw.githubusercontent.com.exemplo.test/CHAVE/manifest.json", false],
+    ["https://abertos.github.io.exemplo.test/CHAVE/manifest.json", false],
+    ["https://site.exemplo.test/raw.githubusercontent.com/CHAVE/manifest.json", false],
+    ["https://ana:SENHA/manifest.json", false],
+    ["https://site.exemplo.test/CHAVE/manifest.json", false],
+    ["https://site.exemplo.test/CHAVE", false],
+    ["https://site.exemplo.test/lite/manifest.json", false],
+    ["https://ana:SENHA@site.exemplo.test/manifest.json", false],
+    ["https://site.exemplo.test/manifest.json?token=CHAVE", false],
+    ["https://site.exemplo.test?token=CHAVE", false],
+    ["https://site.exemplo.test/manifest.json#CHAVE", false],
+    ["https://site.exemplo.test\\CHAVE/manifest.json", false],
+    ["https://site.exemplo.test|CHAVE", false],
+    ["https://site.exemplo.test/manifest.json ", false],
+    ["ftp://site.exemplo.test/manifest.json", false],
+    ["", false]
+  ],
+  "sites": [
+    ["https://Torrentio.Exemplo.test/a=b|c=d/manifest.json", "torrentio.exemplo.test"],
+    ["https://ana:SENHA@privado.exemplo.test:7000/manifest.json", "privado.exemplo.test:7000"],
+    ["https://ana:SE@NHA@privado.exemplo.test/manifest.json", "privado.exemplo.test"],
+    ["https://consulta.exemplo.test?token=CHAVE", "consulta.exemplo.test"],
+    ["https://consulta.exemplo.test\\CHAVE", "consulta.exemplo.test"],
+    ["https://site.exemplo.test|CHAVE", "site.exemplo.test"],
+    ["https://ana:SE/NHA@privado.exemplo.test/manifest.json", ""],
+    ["https://[2001:db8::1]:7000/manifest.json", "[2001:db8::1]:7000"],
+    ["nada", ""]
+  ],
+  "names": [
+    ["Torrentio", false],
+    ["AIOStreams @ Casa", false],
+    ["Addon #2", false],
+    ["Qual filme?", false],
+    ["TV/Rádio | 24h", false],
+    ["privado.exemplo.test:7000", false],
+    ["", false],
+    ["ana:SENHA@privado.exemplo.test", true],
+    ["ana:minha SENHA@privado.exemplo.test", true],
+    ["CHAVE@site.exemplo.test", true],
+    ["consulta.exemplo.test?token=CHAVE", true],
+    ["site.exemplo.test#CHAVE", true],
+    ["site.exemplo.test\\CHAVE", true]
+  ],
+  "secrets": ["CHAVE", "SENHA", "TOKEN-CONSULTA", "USUARIO-IPTV", "CIFRA", "realdebrid", "providers", "joana", "flores123", "1b2c3d4e"],
+  "source": {
+    "addons": [
+      { "u": "https://torrentio.exemplo.test/providers=yts,eztv|sort=quality|realdebrid=CHAVE-RD-1/manifest.json", "e": true, "id": "com.exemplo.torrentio" },
+      { "u": "https://livre.exemplo.test/manifest.json", "e": true, "id": "com.exemplo.livre" },
+      { "u": "https://torrentio.exemplo.test/providers=yts,eztv/manifest.json", "e": false, "id": "com.exemplo.torrentio" },
+      { "u": "https://ana:SENHA-ANA@privado.exemplo.test/manifest.json", "e": true, "id": "" },
+      { "u": "https://consulta.exemplo.test/manifest.json?token=TOKEN-CONSULTA", "e": true, "id": "com.exemplo.consulta" },
+      { "u": "https://iptv.exemplo.test/%7B%22usuario%22%3A%22USUARIO-IPTV%22%2C%22senha%22%3A%22SENHA-IPTV%22%7D/manifest.json", "e": true, "id": "com.exemplo.iptv" },
+      { "u": "https://palavras.exemplo.test/joana/flores123/manifest.json", "e": true, "id": "com.exemplo.palavras" },
+      { "u": "https://aio.exemplo.test/stremio/1b2c3d4e-5f6a-4b7c-8d9e-0a1b2c3d4e5f/CIFRA-AIO/manifest.json", "e": true, "id": "com.exemplo.aio.1b2c3d4e-5f6" }
+    ],
+    "catalogs": [
+      ["https://torrentio.exemplo.test/providers=yts,eztv|sort=quality|realdebrid=CHAVE-RD-1", "movie", "top", "Filmes", "Torrentio"],
+      ["https://livre.exemplo.test", "series", "novas", "Novas", "Livre"],
+      ["https://torrentio.exemplo.test/providers=yts,eztv", "movie", "top", "Filmes", "Torrentio @ Casa #2"],
+      ["https://aio.exemplo.test/stremio/1b2c3d4e-5f6a-4b7c-8d9e-0a1b2c3d4e5f/CIFRA-AIO", "movie", "alta", "Em alta", "AIO"],
+      ["https://antigo.exemplo.test/CHAVE-ANTIGA", "movie", "top", "Antigos", "Antigo"],
+      ["https://removido.exemplo.test", "movie", "top", "Removidos", "Removido"],
+      ["https://ana:SENHA-ANA@privado.exemplo.test", "movie", "semnome", "Sem nome", "ana:SENHA-ANA@privado.exemplo.test"]
+    ],
+    "rows": [
+      ["https://torrentio.exemplo.test/providers=yts,eztv|sort=quality|realdebrid=CHAVE-RD-1|movie|top", true, "Meus filmes"],
+      ["https://torrentio.exemplo.test/providers=yts,eztv|movie|top", false, ""],
+      ["https://livre.exemplo.test|series|novas", false, ""],
+      ["https://antigo.exemplo.test/CHAVE-ANTIGA|movie|top", true, ""],
+      ["https://aio.exemplo.test/stremio/1b2c3d4e-5f6a-4b7c-8d9e-0a1b2c3d4e5f/CIFRA-AIO|movie|alta", true, ""],
+      ["https://removido.exemplo.test|movie|top", true, ""],
+      ["https://ana:SENHA-ANA@privado.exemplo.test|movie|semnome", true, ""]
+    ]
+  },
+  "web": {
+    "addons": [
+      { "u": "", "e": true, "id": "com.exemplo.torrentio", "host": "torrentio.exemplo.test" },
+      { "u": "https://livre.exemplo.test/manifest.json", "e": true, "id": "com.exemplo.livre" },
+      { "u": "", "e": false, "id": "com.exemplo.torrentio", "host": "torrentio.exemplo.test" },
+      { "u": "", "e": true, "id": "", "host": "privado.exemplo.test" },
+      { "u": "", "e": true, "id": "com.exemplo.consulta", "host": "consulta.exemplo.test" },
+      { "u": "", "e": true, "id": "com.exemplo.iptv", "host": "iptv.exemplo.test" },
+      { "u": "", "e": true, "id": "com.exemplo.palavras", "host": "palavras.exemplo.test" },
+      { "u": "", "e": true, "id": "", "host": "aio.exemplo.test" }
+    ],
+    "homeCatalogs": [
+      { "base": "#0", "type": "movie", "id": "top", "name": "Filmes", "addon": "Torrentio" },
+      { "base": "https://livre.exemplo.test", "type": "series", "id": "novas", "name": "Novas", "addon": "Livre" },
+      { "base": "#2", "type": "movie", "id": "top", "name": "Filmes", "addon": "Torrentio @ Casa #2" },
+      { "base": "#7", "type": "movie", "id": "alta", "name": "Em alta", "addon": "AIO" },
+      { "base": "https://removido.exemplo.test", "type": "movie", "id": "top", "name": "Removidos", "addon": "Removido" },
+      { "base": "#3", "type": "movie", "id": "semnome", "name": "Sem nome", "addon": "privado.exemplo.test" }
+    ],
+    "homeLayout": [
+      { "k": "cw", "e": true },
+      { "k": "cat:#0|movie|top", "e": true, "t": "Meus filmes" },
+      { "k": "cat:#2|movie|top", "e": false },
+      { "k": "cat:https://livre.exemplo.test|series|novas", "e": false },
+      { "k": "cat:#7|movie|alta", "e": true },
+      { "k": "cat:https://removido.exemplo.test|movie|top", "e": true },
+      { "k": "cat:#3|movie|semnome", "e": true },
+      { "k": "col:familia", "e": true }
+    ]
+  },
+  "android": {
+    "addons": [
+      { "u": "", "e": true, "id": "com.exemplo.torrentio", "host": "torrentio.exemplo.test" },
+      { "u": "https://livre.exemplo.test/manifest.json", "e": true, "id": "com.exemplo.livre" },
+      { "u": "", "e": false, "id": "com.exemplo.torrentio", "host": "torrentio.exemplo.test" },
+      { "u": "", "e": true, "id": "", "host": "privado.exemplo.test" },
+      { "u": "", "e": true, "id": "com.exemplo.consulta", "host": "consulta.exemplo.test" },
+      { "u": "", "e": true, "id": "com.exemplo.iptv", "host": "iptv.exemplo.test" },
+      { "u": "", "e": true, "id": "com.exemplo.palavras", "host": "palavras.exemplo.test" },
+      { "u": "", "e": true, "id": "", "host": "aio.exemplo.test" }
+    ],
+    "homeCatalogs": [
+      { "b": "#0", "t": "movie", "i": "top", "n": "Filmes", "a": "Torrentio" },
+      { "b": "https://livre.exemplo.test", "t": "series", "i": "novas", "n": "Novas", "a": "Livre" },
+      { "b": "#2", "t": "movie", "i": "top", "n": "Filmes", "a": "Torrentio @ Casa #2" },
+      { "b": "#7", "t": "movie", "i": "alta", "n": "Em alta", "a": "AIO" },
+      { "b": "https://removido.exemplo.test", "t": "movie", "i": "top", "n": "Removidos", "a": "Removido" },
+      { "b": "#3", "t": "movie", "i": "semnome", "n": "Sem nome", "a": "privado.exemplo.test" }
+    ],
+    "homeLayout": [
+      { "k": "sys:continue", "e": true },
+      { "k": "#0|movie|top", "e": true, "t": "Meus filmes", "b": "#0", "ty": "movie", "i": "top", "n": "Filmes", "a": "Torrentio" },
+      { "k": "#2|movie|top", "e": false, "b": "#2", "ty": "movie", "i": "top", "n": "Filmes", "a": "Torrentio @ Casa #2" },
+      { "k": "https://livre.exemplo.test|series|novas", "e": false, "b": "https://livre.exemplo.test", "ty": "series", "i": "novas", "n": "Novas", "a": "Livre" },
+      { "k": "#7|movie|alta", "e": true, "b": "#7", "ty": "movie", "i": "alta", "n": "Em alta", "a": "AIO" },
+      { "k": "https://removido.exemplo.test|movie|top", "e": true, "b": "https://removido.exemplo.test", "ty": "movie", "i": "top", "n": "Removidos", "a": "Removido" },
+      { "k": "#3|movie|semnome", "e": true, "b": "#3", "ty": "movie", "i": "semnome", "n": "Sem nome", "a": "privado.exemplo.test" },
+      { "k": "col:familia", "e": true }
+    ]
+  },
+  "restore": [
+    {
+      "case": "No aparelho de origem tudo casa e volta com os links dele",
+      "local": "source",
+      "missing": [],
+      "addons": [
+        ["https://torrentio.exemplo.test/providers=yts,eztv|sort=quality|realdebrid=CHAVE-RD-1/manifest.json", true],
+        ["https://livre.exemplo.test/manifest.json", true],
+        ["https://torrentio.exemplo.test/providers=yts,eztv/manifest.json", false],
+        ["https://ana:SENHA-ANA@privado.exemplo.test/manifest.json", true],
+        ["https://consulta.exemplo.test/manifest.json?token=TOKEN-CONSULTA", true],
+        ["https://iptv.exemplo.test/%7B%22usuario%22%3A%22USUARIO-IPTV%22%2C%22senha%22%3A%22SENHA-IPTV%22%7D/manifest.json", true],
+        ["https://palavras.exemplo.test/joana/flores123/manifest.json", true],
+        ["https://aio.exemplo.test/stremio/1b2c3d4e-5f6a-4b7c-8d9e-0a1b2c3d4e5f/CIFRA-AIO/manifest.json", true]
+      ],
+      "rows": [
+        ["https://torrentio.exemplo.test/providers=yts,eztv|sort=quality|realdebrid=CHAVE-RD-1|movie|top", true, "Meus filmes"],
+        ["https://torrentio.exemplo.test/providers=yts,eztv|movie|top", false, ""],
+        ["https://livre.exemplo.test|series|novas", false, ""],
+        ["https://aio.exemplo.test/stremio/1b2c3d4e-5f6a-4b7c-8d9e-0a1b2c3d4e5f/CIFRA-AIO|movie|alta", true, ""],
+        ["https://removido.exemplo.test|movie|top", true, ""],
+        ["https://ana:SENHA-ANA@privado.exemplo.test|movie|semnome", true, ""]
+      ]
+    },
+    {
+      "case": "Aparelho sem addon nenhum recebe só o que tem link aberto e a lista do que falta",
+      "local": { "addons": [], "catalogs": [], "rows": [] },
+      "missing": ["torrentio.exemplo.test", "torrentio.exemplo.test", "privado.exemplo.test", "consulta.exemplo.test", "iptv.exemplo.test", "palavras.exemplo.test", "aio.exemplo.test"],
+      "addons": [["https://livre.exemplo.test/manifest.json", true]],
+      "rows": [
+        ["https://livre.exemplo.test|series|novas", false, ""],
+        ["https://removido.exemplo.test|movie|top", true, ""]
+      ]
+    },
+    {
+      "case": "Outro aparelho casa pelo id com o site, depois só pelo id, depois só pelo site, e o que só ele tem fica no fim",
+      "local": {
+        "addons": [
+          { "u": "https://so-aqui.exemplo.test/CHAVE-LOCAL/manifest.json", "e": true, "id": "com.exemplo.soaqui" },
+          { "u": "https://torrentio.exemplo.test/outro/CFG/manifest.json", "e": true, "id": "com.exemplo.outro" },
+          { "u": "https://privado.exemplo.test/CFG/manifest.json", "e": true, "id": "com.exemplo.privado" },
+          { "u": "https://palavras-da-casa.exemplo.test/CFG/manifest.json", "e": true, "id": "com.exemplo.palavras" },
+          { "u": "https://torrentio.exemplo.test/a=b|realdebrid=CHAVE-RD-2/manifest.json", "e": false, "id": "com.exemplo.torrentio" }
+        ],
+        "catalogs": [
+          ["https://so-aqui.exemplo.test/CHAVE-LOCAL", "movie", "top", "Da casa", "Só aqui"],
+          ["https://so-aqui.exemplo.test/CHAVE-LOCAL", "series", "top", "Séries da casa", "Só aqui"],
+          ["https://torrentio.exemplo.test/a=b|realdebrid=CHAVE-RD-2", "movie", "top", "Filmes", "Torrentio"],
+          ["https://torrentio.exemplo.test/a=b|realdebrid=CHAVE-RD-2", "series", "top", "Séries", "Torrentio"]
+        ],
+        "rows": [
+          ["https://so-aqui.exemplo.test/CHAVE-LOCAL|movie|top", false, ""],
+          ["https://torrentio.exemplo.test/a=b|realdebrid=CHAVE-RD-2|movie|top", false, "Nome daqui"],
+          ["https://torrentio.exemplo.test/a=b|realdebrid=CHAVE-RD-2|series|top", false, ""],
+          ["https://so-aqui.exemplo.test/CHAVE-LOCAL|series|top", true, "Séries de casa"]
+        ]
+      },
+      "missing": ["torrentio.exemplo.test", "consulta.exemplo.test", "iptv.exemplo.test", "aio.exemplo.test"],
+      "addons": [
+        ["https://torrentio.exemplo.test/a=b|realdebrid=CHAVE-RD-2/manifest.json", true],
+        ["https://livre.exemplo.test/manifest.json", true],
+        ["https://privado.exemplo.test/CFG/manifest.json", true],
+        ["https://palavras-da-casa.exemplo.test/CFG/manifest.json", true],
+        ["https://so-aqui.exemplo.test/CHAVE-LOCAL/manifest.json", true],
+        ["https://torrentio.exemplo.test/outro/CFG/manifest.json", true]
+      ],
+      "rows": [
+        ["https://torrentio.exemplo.test/a=b|realdebrid=CHAVE-RD-2|movie|top", true, "Meus filmes"],
+        ["https://livre.exemplo.test|series|novas", false, ""],
+        ["https://removido.exemplo.test|movie|top", true, ""],
+        ["https://privado.exemplo.test/CFG|movie|semnome", true, ""],
+        ["https://so-aqui.exemplo.test/CHAVE-LOCAL|movie|top", false, ""],
+        ["https://torrentio.exemplo.test/a=b|realdebrid=CHAVE-RD-2|series|top", false, ""],
+        ["https://so-aqui.exemplo.test/CHAVE-LOCAL|series|top", true, "Séries de casa"]
+      ]
+    },
+    {
+      "case": "O mesmo addon em dois sites casa com o do backup, e o que aqui está sem configuração fica mas continua na lista do que falta",
+      "local": {
+        "addons": [
+          { "u": "https://espelho.exemplo.test/CFG/manifest.json", "e": true, "id": "com.exemplo.consulta" },
+          { "u": "https://iptv.exemplo.test/manifest.json", "e": false, "id": "com.exemplo.iptv" },
+          { "u": "https://consulta.exemplo.test/manifest.json?token=TOKEN-DAQUI", "e": true, "id": "com.exemplo.consulta" }
+        ],
+        "catalogs": [
+          ["https://iptv.exemplo.test", "movie", "canais", "Canais", "IPTV"],
+          ["https://espelho.exemplo.test/CFG", "movie", "busca", "Busca", "Espelho"]
+        ],
+        "rows": [
+          ["https://iptv.exemplo.test|movie|canais", true, ""],
+          ["https://espelho.exemplo.test/CFG|movie|busca", false, ""]
+        ]
+      },
+      "missing": ["torrentio.exemplo.test", "torrentio.exemplo.test", "privado.exemplo.test", "iptv.exemplo.test", "palavras.exemplo.test", "aio.exemplo.test"],
+      "addons": [
+        ["https://livre.exemplo.test/manifest.json", true],
+        ["https://consulta.exemplo.test/manifest.json?token=TOKEN-DAQUI", true],
+        ["https://iptv.exemplo.test/manifest.json", true],
+        ["https://espelho.exemplo.test/CFG/manifest.json", true]
+      ],
+      "rows": [
+        ["https://livre.exemplo.test|series|novas", false, ""],
+        ["https://removido.exemplo.test|movie|top", true, ""],
+        ["https://iptv.exemplo.test|movie|canais", true, ""],
+        ["https://espelho.exemplo.test/CFG|movie|busca", false, ""]
+      ]
+    }
+  ]
+}

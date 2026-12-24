@@ -1,6 +1,7 @@
 package com.joabtv.app.data.remote
 
 import com.joabtv.app.data.local.PlatformPrefs
+import com.joabtv.app.data.local.entity.MovieHistoryEntity
 import com.joabtv.app.data.repository.LibraryRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -171,6 +172,9 @@ class TrackerSyncService @Inject constructor(
         if (stamp.isNotBlank()) trackers.setSyncMark(provider, "episode_watched_at", stamp, profile)
     }
 
+    /** O 404 do TMDB é resposta (ele não conhece o título), e só essa linha fica de fora. O resto é falha e sobe, para a próxima sincronia tentar de novo. */
+    private inline fun <T> known(ask: () -> T): T? = try { ask() } catch (e: retrofit2.HttpException) { if (e.code() == 404) null else throw e }
+
     private suspend fun importList(item: TrackerRemoteItem, profile: String) {
         if (prefs.profileId.value != profile) return
         val type = if (item.series) "SERIES" else "MOVIE"
@@ -180,11 +184,11 @@ class TrackerSyncService @Inject constructor(
         // O WeTrakr já manda título e pôster. Os outros serviços mandam só o título, e o pôster vem do TMDB.
         if ((title.isBlank() || poster.isBlank()) && prefs.tmdbApiKey.isNotBlank()) {
             if (item.series) {
-                val detail = tmdb.getSeriesDetail(item.tmdbId, apiKey = prefs.tmdbApiKey)
+                val detail = known { tmdb.getSeriesDetail(item.tmdbId, apiKey = prefs.tmdbApiKey) } ?: return
                 title = title.ifBlank { detail.name.orEmpty() }
                 poster = poster.ifBlank { detail.posterPath?.let { "https://image.tmdb.org/t/p/w342$it" }.orEmpty() }
             } else {
-                val detail = tmdb.getMovieDetail(item.tmdbId, apiKey = prefs.tmdbApiKey)
+                val detail = known { tmdb.getMovieDetail(item.tmdbId, apiKey = prefs.tmdbApiKey) } ?: return
                 title = title.ifBlank { detail.title.orEmpty() }
                 poster = poster.ifBlank { detail.posterPath?.let { "https://image.tmdb.org/t/p/w342$it" }.orEmpty() }
             }
@@ -200,19 +204,20 @@ class TrackerSyncService @Inject constructor(
     private suspend fun importPlayback(item: TrackerRemoteItem, profile: String) {
         if (prefs.profileId.value != profile || item.changedAt <= 0) return
         val type = if (item.series) "SERIES" else "MOVIE"
-        if ((library.getPlayback(item.tmdbId, type, profile)?.lastWatchedAt ?: 0) >= item.changedAt) return
+        val here = library.getPlayback(item.tmdbId, type, profile)
+        if (here != null && (here.lastWatchedAt >= item.changedAt || trackerEcho(here, item))) return
         var duration = item.durationMs
         var title = item.title
         var poster = item.poster
         if (duration <= 0 && prefs.tmdbApiKey.isNotBlank()) {
             if (item.series) {
-                val detail = tmdb.getSeriesDetail(item.tmdbId, apiKey = prefs.tmdbApiKey)
+                val detail = known { tmdb.getSeriesDetail(item.tmdbId, apiKey = prefs.tmdbApiKey) } ?: return
                 title = title.ifBlank { detail.name.orEmpty() }
                 poster = poster.ifBlank { detail.posterPath?.let { "https://image.tmdb.org/t/p/w342$it" }.orEmpty() }
-                val episode = tmdb.getSeason(item.tmdbId, item.season, apiKey = prefs.tmdbApiKey).episodes.firstOrNull { it.episodeNumber == item.episode }
+                val episode = known { tmdb.getSeason(item.tmdbId, item.season, apiKey = prefs.tmdbApiKey) }?.episodes?.firstOrNull { it.episodeNumber == item.episode }
                 duration = (episode?.runtime ?: 0) * 60_000L
             } else {
-                val detail = tmdb.getMovieDetail(item.tmdbId, apiKey = prefs.tmdbApiKey)
+                val detail = known { tmdb.getMovieDetail(item.tmdbId, apiKey = prefs.tmdbApiKey) } ?: return
                 title = title.ifBlank { detail.title.orEmpty() }
                 duration = (detail.runtime ?: 0) * 60_000L
                 poster = poster.ifBlank { detail.posterPath?.let { "https://image.tmdb.org/t/p/w342$it" }.orEmpty() }
@@ -245,3 +250,11 @@ class TrackerSyncService @Inject constructor(
         }
     }
 }
+
+/**
+ * O serviço devolve o aviso que o próprio app mandou, só em porcentagem e com a hora dele. Mesmo episódio e até 1 ponto de
+ * diferença é esse eco, e o ponto daqui, que é o exato, fica.
+ */
+internal fun trackerEcho(here: MovieHistoryEntity, item: TrackerRemoteItem): Boolean =
+    item.positionMs <= 0 && here.durationMs > 0 && (!item.series || here.lastEpisode == "T${item.season}:E${item.episode}") &&
+        kotlin.math.abs(here.positionMs * 100.0 / here.durationMs - item.progress) <= 1.0

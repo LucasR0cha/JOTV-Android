@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import com.joabtv.app.data.local.playbackCompleted
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -64,19 +65,36 @@ class MinhaListaViewModel @Inject constructor(
         viewModelScope.launch {
             coroutineScope {
                 wanted.map { w -> async {
-                    posterGate.withPermit {
-                        val path = runCatching {
-                            if (w.type == "SERIES") tmdb.getSeriesDetail(w.tmdbId, apiKey = apiKey).posterPath else tmdb.getMovieDetail(w.tmdbId, apiKey = apiKey).posterPath
-                        }.getOrNull()
-                        if (!path.isNullOrBlank()) posters.update { it + (key(w.type, w.tmdbId) to "https://image.tmdb.org/t/p/w342$path") }
-                    }
+                    posterOf(w, apiKey)?.let { url -> posters.update { it + (key(w.type, w.tmdbId) to url) } }
                 } }.awaitAll()
             }
         }
     }
 
+    /** Capa do título no TMDB. Nulo quando ele não tem ou quando a rede falhou. */
+    private suspend fun posterOf(w: WatchlistEntity, apiKey: String): String? = posterGate.withPermit {
+        runCatching {
+            if (w.type == "SERIES") tmdb.getSeriesDetail(w.tmdbId, apiKey = apiKey).posterPath else tmdb.getMovieDetail(w.tmdbId, apiKey = apiKey).posterPath
+        }.getOrNull()?.takeIf { it.isNotBlank() }?.let { "https://image.tmdb.org/t/p/w342$it" }
+    }
+
+    /** Títulos salvos sem capa já procurados. Cada capa gravada emite a lista de novo, e a busca não pode se repetir. */
+    private val askedPosters = HashSet<String>()
+
+    /**
+     * O backup sem chaves deixa para trás a capa que não é do TMDB, porque ela pode levar a chave do serviço de pôster. Aqui ela volta
+     * pelo TMDB e fica gravada, como a TV e o computador já fazem. Até 150 por abertura.
+     */
+    private fun refillPosters(list: List<WatchlistEntity>) {
+        val apiKey = prefs.tmdbApiKey
+        if (apiKey.isBlank()) return
+        list.filter { it.posterUrl.isBlank() && askedPosters.size < 150 && askedPosters.add("${it.profileId}:${key(it.type, it.tmdbId)}") }.forEach { w ->
+            viewModelScope.launch { posterOf(w, apiKey)?.let { library.fillListPoster(w, it) } }
+        }
+    }
+
     val watchlist: StateFlow<List<WatchlistEntity>> =
-        library.watchlist().stateIn(
+        library.watchlist().onEach { refillPosters(it) }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = emptyList(),

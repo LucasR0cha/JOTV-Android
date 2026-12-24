@@ -47,6 +47,9 @@ class AccountImporter @Inject constructor(
 ) {
     private val ids = ConcurrentHashMap<String, Pair<Int, com.joabtv.app.domain.model.MovieItem?>>()
 
+    /** Títulos cuja busca no TMDB falhou (rede ou serviço fora). Título que ele respondeu que não conhece não entra aqui. */
+    private val misses = ConcurrentHashMap<String, Boolean>()
+
     /** [profile] é o perfil de destino (o ativo por padrão). Vale para todas as importações daqui. */
     suspend fun importAddons(
         list: List<RemoteAddon>, profile: String = prefs.profileId.value, onProgress: (Int, Int) -> Unit = { _, _ -> },
@@ -146,11 +149,14 @@ class AccountImporter @Inject constructor(
         syncIds.tmdbFor(id, series)?.let { n -> return (n to null).also { r -> ids[key] = r; syncIds.remember(id, series, n) } }
         val tt = Regex("^tt\\d+").find(id)?.value ?: return null
         val apiKey = prefs.tmdbApiKey.ifBlank { return null }
-        val r = runCatching { tmdb.findByImdb(tt, apiKey = apiKey) }.getOrNull() ?: return null
+        val r = runCatching { tmdb.findByImdb(tt, apiKey = apiKey) }.onSuccess { misses.remove(key) }.onFailure { misses[key] = true }.getOrNull() ?: return null
         val hit = if (series) r.tvResults.firstOrNull() ?: r.movieResults.firstOrNull() else r.movieResults.firstOrNull() ?: r.tvResults.firstOrNull()
         val item = hit?.toMovieItem() ?: return null
         return (item.tmdbId to item).also { ids[key] = it; syncIds.remember(id, series, item.tmdbId) }
     }
+
+    /** O TMDB ficou devendo a resposta deste título? Quem guarda o que já leu da conta precisa ler de novo. */
+    fun unanswered(id: String, series: Boolean): Boolean = baseId(id).let { misses.containsKey("$series|$it") && syncIds.tmdbFor(it, series) == null }
 
     /**
      * Puxada do sync. Igual a [importProgress], mas sem rede quando já se sabe o id do título e o aparelho já tem o

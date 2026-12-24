@@ -211,7 +211,7 @@ class HistorySync @Inject constructor(
                 is HistoryChange.ProfileDropped -> Unit
             }
         }
-        val playing = c is HistoryChange.Progress
+        val playing = c is HistoryChange.Progress && !c.stopped
         if (any) { lastPlaying = playing; schedule(if (playing) PLAY_DELAY else ACTION_DELAY, playing) }
     }
 
@@ -535,7 +535,9 @@ class HistorySync @Inject constructor(
             val progress = StremioAccountService.parseLibrary(items).second.map { it.copy(watchedAt = sight.of(it.watchedAt)) }
             sight.commit()
             importer.importProgressSync(progress, profile)
-            if (meta != null && meta != known) store.setMetaMap(profile, acc, meta)
+            // Título que o TMDB não respondeu fica fora do mapa, e a próxima puxada baixa e tenta de novo.
+            val lost = progress.filter { importer.unanswered(it.id, it.series) }.map { it.id }.toSet()
+            if (meta != null && meta - lost != known) store.setMetaMap(profile, acc, meta - lost)
             store.setLastPull(profile, acc, startedAt)
             if (before == 0L) seed(profile, acc, startedAt)
         }

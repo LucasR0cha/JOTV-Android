@@ -491,7 +491,8 @@ private fun PlayerSourceEffects(s: PlayerSession) = with(s) {
                     streamUrl?.let { playedUrls += it }
                     switching = false // novo episódio no ar, tira o loading da troca
                 }
-                if (state == Player.STATE_ENDED) playbackEnded = true
+                // Um play do sistema com a fonte ainda abrindo prepara a lista vazia e também chega aqui. Isso não é fim de vídeo.
+                if (state == Player.STATE_ENDED && exoPlayer.mediaItemCount > 0) playbackEnded = true
             }
             // Linha seek do registro do PlayCache. Sai também com o cache desligado, para comparar.
             override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
@@ -664,6 +665,7 @@ private fun PlayerSourceEffects(s: PlayerSession) = with(s) {
 private fun PlayerPlaybackEffects(s: PlayerSession) = with(s) {
     LaunchedEffect(streamUrl) {
         var sinceSave = 0L
+        var wasHeld = true // abrir já pausado não conta como pausa
         while (streamUrl != null) {
             val p = currentPlayer()
             position = if (p.playbackState == Player.STATE_ENDED) maxOf(p.currentPosition, duration, 1L) else p.currentPosition.coerceAtLeast(0L)
@@ -676,11 +678,15 @@ private fun PlayerPlaybackEffects(s: PlayerSession) = with(s) {
                 if (seg?.auto == true && skipCurrentSegment()) toastMsg = if (seg.isIntro) "Abertura pulada" else if (seg.isNext) "Encerramento pulado" else "Indo para a cena pós-créditos"
             }
             sinceSave += 500
-            if (sinceSave >= 10_000 && position > 0) {
+            // A pausa grava na hora. Carregando ou no fim não grava, porque o ponto não anda e a hora nova passaria por cima do
+            // que a pessoa viu depois em outro aparelho.
+            val held = !p.playWhenReady
+            if (position > 0 && ((held && !wasHeld) || (sinceSave >= 10_000 && (isPlaying || held)))) {
                 val curEp = if (type == "SERIES" && curEpisode > 0) "T$curSeason:E$curEpisode" else lastEpisode
-                progressVm.save(tmdbId, type, title, posterUrl, position, duration, curEp, streamUrl ?: activeUrl, preferredAddon)
+                progressVm.save(tmdbId, type, title, posterUrl, position, duration, curEp, streamUrl ?: activeUrl, preferredAddon, stopped = held)
                 sinceSave = 0
             }
+            wasHeld = held
             // VISTO ao passar de 90% da duração (série) — 1x por episódio.
             if (type == "SERIES" && curEpisode > 0 && duration > 0 &&
                 position >= duration * 0.9 && markedWatchedEp != curEpisode
@@ -733,7 +739,7 @@ private fun PlayerPlaybackEffects(s: PlayerSession) = with(s) {
             val pos = position.coerceAtLeast(0L)
             // Salva o episódio ATUAL (após próximo/anterior), não o que abriu a tela.
             val curEp = if (type == "SERIES" && curEpisode > 0) "T$curSeason:E$curEpisode" else lastEpisode
-            if (pos > 0) progressVm.save(tmdbId, type, title, posterUrl, pos, duration, curEp, streamUrl ?: activeUrl, preferredAddon)
+            if (pos > 0) progressVm.save(tmdbId, type, title, posterUrl, pos, duration, curEp, streamUrl ?: activeUrl, preferredAddon, stopped = true)
             progressVm.scrobble("stop", tmdbId, type, curSeason, curEpisode, pos, duration)
             // Ao sair do player, volta ao automático (caso o usuário tenha travado paisagem).
             activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER
@@ -757,7 +763,7 @@ private fun PlayerPlaybackEffects(s: PlayerSession) = with(s) {
                     exoPlayer.playWhenReady = false
                     val pos = runCatching { currentPlayer().currentPosition }.getOrDefault(position).coerceAtLeast(0L)
                     val curEp = if (type == "SERIES" && curEpisode > 0) "T$curSeason:E$curEpisode" else lastEpisode
-                    if (pos > 0) progressVm.save(tmdbId, type, title, posterUrl, pos, duration, curEp, streamUrl ?: activeUrl, preferredAddon)
+                    if (pos > 0) progressVm.save(tmdbId, type, title, posterUrl, pos, duration, curEp, streamUrl ?: activeUrl, preferredAddon, stopped = true)
                 }
                 // Só retoma sozinho se já estava tocando ao sair, e sem Cast ativo (senão duplica
                 // o áudio — a TV já está tocando e o player local tomaria o play também).
@@ -2353,6 +2359,9 @@ internal class PlayerSession(
         movieErrored = false
         sourceFailed = false
         exoPlayer.stop()
+        // Só parado, o player ainda informa o tempo do episódio anterior, e a tela lia esse tempo já com o número do novo. O novo era
+        // dado como visto e, se a primeira fonte dele falhasse, a seguinte abria nesse ponto. Sem a mídia o tempo volta a zero.
+        exoPlayer.clearMediaItems()
         reloadToken++
         curSeason = targetSeason
         curEpisode = targetEp

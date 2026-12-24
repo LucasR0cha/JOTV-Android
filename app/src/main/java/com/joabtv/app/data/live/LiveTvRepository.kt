@@ -519,15 +519,14 @@ class LiveTvRepository @Inject constructor(
     // ── Backup do perfil ────────────────────────────────────────────────────────
 
     /**
-     * Fontes ao vivo do perfil ativo para o backup. As de addon ficam de fora (voltam sozinhas com os addons).
-     * A senha das contas Xtream só vai com [secrets].
+     * Fontes ao vivo do perfil ativo como estão guardadas, com senha e endereço inteiros. As de addon ficam de fora (voltam sozinhas
+     * com os addons). No backup sem chaves quem limpa é o BackupLinks.dropLinks, que precisa do endereço inteiro para decidir.
      */
-    fun exportBackupJson(secrets: Boolean): JSONObject {
+    fun exportBackupJson(): JSONObject {
         val arr = JSONArray()
         _state.value.sources.filter { it.type != LiveSourceType.ADDON }.forEach {
-            // Sem segredos o endereço também sai sem usuário, senha e chave que a lista leva na consulta.
-            arr.put(JSONObject().put("name", it.name).put("type", it.type.name).put("url", if (secrets) it.url else LiveCredentials.strip(it.url)).put("server", it.server)
-                .put("user", it.user).put("pass", if (secrets) it.pass else "").put("epg", if (secrets) it.epgUrl else LiveCredentials.strip(it.epgUrl)).put("on", it.enabled).put("id", it.id))
+            arr.put(JSONObject().put("name", it.name).put("type", it.type.name).put("url", it.url).put("server", it.server)
+                .put("user", it.user).put("pass", it.pass).put("epg", it.epgUrl).put("on", it.enabled).put("id", it.id))
         }
         return JSONObject().put("sources", arr).put("favorites", JSONArray(_state.value.favorites.toList())).put("showInBar", _state.value.showInBar)
     }

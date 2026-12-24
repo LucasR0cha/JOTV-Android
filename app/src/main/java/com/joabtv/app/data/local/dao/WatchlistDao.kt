@@ -15,6 +15,10 @@ interface WatchlistDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun add(entity: WatchlistEntity)
 
+    /** Capa de um título salvo sem ela. A que já existe nunca é trocada. */
+    @Query("UPDATE watchlist SET posterUrl = :url WHERE profileId = :profileId AND tmdbId = :tmdbId AND type = :type AND posterUrl = ''")
+    suspend fun fillPoster(profileId: String, tmdbId: Int, type: String, url: String)
+
     @Query("DELETE FROM watchlist WHERE profileId = :profileId AND tmdbId = :tmdbId AND type = :type")
     suspend fun remove(profileId: String, tmdbId: Int, type: String)
 

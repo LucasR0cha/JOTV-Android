@@ -1,8 +1,9 @@
 package com.joabtv.app.data.live
 
 /**
- * Credenciais que muita lista M3U e muito guia levam no próprio endereço, na consulta (get.php?username=...&password=...) ou antes
- * do arroba. O backup sem segredos tira isso, para o arquivo poder ser compartilhado.
+ * Endereço sem o usuário, a senha e a chave mais comuns, que vão na consulta (get.php?username=...&password=...) ou antes do arroba.
+ * Serve para reconhecer o mesmo indexador e para o endereço dele no backup com as chaves, que a versão antiga também compara. Por isso
+ * a lista de nomes não muda. O backup sem chaves não depende dela, porque chave no caminho passaria (ver BackupLinks).
  */
 object LiveCredentials {
     private val PARAMS = setOf(

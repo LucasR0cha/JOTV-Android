@@ -29,7 +29,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.joabtv.app.data.backup.BackupLinks
 import com.joabtv.app.data.backup.BackupPreview
+import com.joabtv.app.data.backup.Linkless
 import com.joabtv.app.ui.common.SettingsRow
 import com.joabtv.app.ui.common.SettingsSection
 import com.joabtv.app.ui.theme.*
@@ -52,6 +54,7 @@ fun BackupDialog(
     val message by viewModel.backupMessage.collectAsStateWithLifecycle()
 
     var includeSecrets by remember { mutableStateOf(false) }
+    val linkless = remember { viewModel.backupLinkless() }
     var lanClientMode by remember { mutableStateOf<String?>(null) }
     var lastHost by remember { mutableStateOf("") }
     var pasteDialogOpen by remember { mutableStateOf(false) }
@@ -154,7 +157,7 @@ fun BackupDialog(
                 SettingsRow(
                     icon = if (includeSecrets) Icons.Default.CheckCircle else Icons.Default.Key,
                     title = "Incluir chaves e sessões",
-                    sub = if (includeSecrets) "Inclui Trakt, Debrid, Usenet, Trackers e chave TMDB" else "Somente addons, histórico, lista, plugins e layout",
+                    sub = backupContentText(includeSecrets, linkless),
                     trailing = {
                         Switch(
                             checked = includeSecrets,
@@ -411,6 +414,18 @@ private fun PasteJsonDialog(
     )
 }
 
+/** Linha da opção Incluir chaves e sessões. [configured] é quantos addons do perfil têm link configurado. */
+private fun backupContentText(includeSecrets: Boolean, linkless: Linkless): String {
+    val items = BackupLinks.itemsText(linkless)
+    return when {
+        includeSecrets && items.isNotEmpty() -> "Inclui Trakt, Debrid, Usenet, Trackers, chave TMDB e o link de $items"
+        includeSecrets -> "Inclui Trakt, Debrid, Usenet, Trackers e chave TMDB"
+        items.isNotEmpty() -> "Somente addons, histórico, lista, plugins e layout. $items ${if (linkless.size == 1) "vai" else "vão"}" +
+            " sem o link, que pode levar chave. No outro aparelho você adiciona de novo."
+        else -> "Somente addons, histórico, lista, plugins e layout"
+    }
+}
+
 @Composable
 private fun ConfirmRestoreDialog(
     preview: BackupPreview,
@@ -422,6 +437,7 @@ private fun ConfirmRestoreDialog(
         if (preview.pluginRepos > 0) append(", ${preview.pluginRepos} repos de plugin")
         append(".")
         if (preview.hasSecrets) append(" Também inclui chaves e sessões salvas.")
+        if (preview.missing.size > 0) append(" ").append(BackupLinks.missingText(preview.missing))
     }
     AlertDialog(
         onDismissRequest = onDismiss,

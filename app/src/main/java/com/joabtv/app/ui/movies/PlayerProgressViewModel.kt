@@ -23,11 +23,14 @@ class PlayerProgressViewModel @Inject constructor(
     private val trakt: com.joabtv.app.data.remote.TraktService,
 ) : ViewModel() {
     private val progressWrites = Mutex()
+    private val rest = RestPoint()
+    private val told = ToldPoint()
 
     /** Avisa o Trakt e os outros serviços (start, pause ou stop). Não faz nada sem conta conectada. */
     fun scrobble(action: String, tmdbId: Int, type: String, season: Int, episode: Int, positionMs: Long, durationMs: Long) {
         // Pause sem nada tocado (posição 0) não tem progresso para salvar.
         if (durationMs <= 0 || (action == "pause" && positionMs <= 0)) return
+        if (!told.news(action, listOf(prefs.profileId.value, tmdbId, type, season, episode), positionMs, durationMs, System.currentTimeMillis())) return
         trakt.scrobble(action, tmdbId, type, season, episode, positionMs * 100.0 / durationMs, positionMs, durationMs)
     }
 
@@ -107,6 +110,7 @@ class PlayerProgressViewModel @Inject constructor(
         prefs.subSyncPicks = keepNewest(all, 200) { it.at }
     }
 
+    /** [stopped] diz que o vídeo está parado (pausa ou saída), e não que ele segue tocando. */
     fun save(
         tmdbId: Int,
         type: String,
@@ -117,16 +121,18 @@ class PlayerProgressViewModel @Inject constructor(
         lastEpisode: String,
         sourceUrl: String,
         addon: String = "",
+        stopped: Boolean = false,
     ) {
         if (tmdbId <= 0 || sourceUrl.isBlank() || positionMs <= 0) return
         val profile = prefs.profileId.value
+        if (!rest.moved(listOf(profile, tmdbId, type, lastEpisode, sourceUrl), positionMs, stopped)) return
         viewModelScope.launch {
             withContext(NonCancellable) {
                 progressWrites.withLock {
                     library.saveProgress(
                         tmdbId = tmdbId, type = type, title = title, posterUrl = posterUrl,
                         positionMs = positionMs, durationMs = durationMs,
-                        lastEpisode = lastEpisode, lastSourceUrl = sourceUrl, lastAddon = addon, profileId = profile,
+                        lastEpisode = lastEpisode, lastSourceUrl = sourceUrl, lastAddon = addon, profileId = profile, stopped = stopped,
                     )
                 }
             }
@@ -137,9 +143,10 @@ class PlayerProgressViewModel @Inject constructor(
         if (tmdbId <= 0 || sourceUrl.isBlank()) return
         val profile = prefs.profileId.value
         val duration = durationMs.coerceAtLeast(1L)
+        rest.moved(listOf(profile, tmdbId, type, lastEpisode, sourceUrl), duration, stopped = true) // só anota, o fim sempre grava
         withContext(NonCancellable) {
             progressWrites.withLock {
-                library.saveProgress(tmdbId, type, title, posterUrl, duration, duration, lastEpisode, sourceUrl, addon, profile)
+                library.saveProgress(tmdbId, type, title, posterUrl, duration, duration, lastEpisode, sourceUrl, addon, profile, stopped = true)
             }
         }
     }
@@ -174,5 +181,45 @@ class PlayerProgressViewModel @Inject constructor(
     fun markWatched(tmdbId: Int, season: Int, episode: Int) {
         if (tmdbId <= 0 || season <= 0 || episode <= 0) return
         viewModelScope.launch { library.markEpisodeWatched(tmdbId, season, episode) }
+    }
+}
+
+/**
+ * O último ponto gravado com o vídeo parado. Gravar o mesmo ponto de novo só mudaria a hora, e a hora nova passaria por cima do
+ * que a pessoa viu depois em outro aparelho. A posição ainda anda uns décimos depois da pausa, por isso a folga de 1 s.
+ */
+internal class RestPoint {
+    private var key: Any? = null
+    private var positionMs = 0L
+
+    /** Vale gravar? Quando vale, já anota o ponto. Gravar tocando esquece o ponto parado. */
+    fun moved(key: Any, positionMs: Long, stopped: Boolean): Boolean {
+        if (key == this.key && kotlin.math.abs(positionMs - this.positionMs) < 1000) return false
+        this.key = if (stopped) key else null
+        this.positionMs = positionMs
+        return true
+    }
+}
+
+/**
+ * A última pausa avisada aos serviços (WeTrakr, Simkl e outros). Eles guardam a hora em que o aviso chega. Sair de um vídeo já
+ * parado não repete o mesmo ponto, porque a hora nova passaria por cima do que a pessoa viu depois em outro aparelho.
+ */
+internal class ToldPoint {
+    private var key: Any? = null
+    private var positionMs = 0L
+    private var at = 0L
+
+    /**
+     * Vale avisar? Quando vale, já anota. Nos primeiros 5 s repete, porque é esse aviso que solta a pausa que o WeTrakr ainda
+     * segura. O stop antes dos 80% é uma pausa para os serviços, e com 80% ou mais conta como visto e sempre avisa.
+     */
+    fun news(action: String, key: Any, positionMs: Long, durationMs: Long, now: Long): Boolean {
+        val pause = action == "pause" || (action == "stop" && positionMs < durationMs * 0.8)
+        if (pause && key == this.key && kotlin.math.abs(positionMs - this.positionMs) < 1000 && now - at > 5_000) return false
+        this.key = if (pause) key else null
+        this.positionMs = positionMs
+        at = now
+        return true
     }
 }
