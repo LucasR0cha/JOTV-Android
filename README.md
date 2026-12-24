@@ -12,10 +12,10 @@
 Um app só para celular, tablet, Android TV, LG webOS, Samsung Tizen, Roku, Windows e Linux.<br>
 O catálogo vem do TMDB, em português. Os vídeos vêm dos addons e dos plugins que você escolhe.
 
-[![Baixar para Android](https://img.shields.io/badge/Android-baixar%20o%20APK-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.37)
-[![Baixar para LG webOS](https://img.shields.io/badge/LG%20webOS-baixar%20o%20IPK-A50034?style=for-the-badge&logo=lg&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.37)
-[![Baixar para Samsung Tizen](https://img.shields.io/badge/Samsung%20Tizen-baixar%20o%20WGT-1428A0?style=for-the-badge&logo=samsung&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/tizen-v1.3.40)
-[![Baixar para Windows](https://img.shields.io/badge/Windows-baixar%20o%20instalador-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.37)
+[![Baixar para Android](https://img.shields.io/badge/Android-baixar%20o%20APK-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.38)
+[![Baixar para LG webOS](https://img.shields.io/badge/LG%20webOS-baixar%20o%20IPK-A50034?style=for-the-badge&logo=lg&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.38)
+[![Baixar para Samsung Tizen](https://img.shields.io/badge/Samsung%20Tizen-baixar%20o%20WGT-1428A0?style=for-the-badge&logo=samsung&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.38)
+[![Baixar para Windows](https://img.shields.io/badge/Windows-baixar%20o%20instalador-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.38)
 [![Baixar para Linux](https://img.shields.io/badge/Linux-x64%20e%20ARM64-FCC624?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.11)
 [![Baixar para Roku](https://img.shields.io/badge/Roku-baixar%20o%20ZIP-6C3C97?style=for-the-badge&logo=roku&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.14)
 
@@ -38,6 +38,18 @@ próprio perfil com lista, histórico e progresso.
 O JOTV não hospeda nem distribui vídeo nenhum. Leia o [aviso legal](#aviso-legal).
 
 ## Novidades
+
+### JOTV 1.0.38
+
+O backup feito sem "Incluir chaves e sessões" não leva mais o link de addons, listas e serviços. Addon configurado, lista de canais, conta Xtream, guia, indexador da Usenet, repositório de plugins e capa de serviço de pôster podiam levar senha ou chave escondida dentro do endereço, e agora vão sem o link. No mesmo aparelho nada se perde, porque a restauração usa os links que já estão nele. Em outro aparelho o app mostra, antes e depois de restaurar, o que falta adicionar de novo.
+Se você já mandou um backup sem chaves para alguém, apague o arquivo e troque as senhas e chaves dos addons, das listas e dos serviços que estavam nele. As versões antigas continuam levando os links até serem atualizadas.
+As imagens e os vídeos das suas coleções continuam indo com o endereço inteiro. Se algum deles tiver chave, tire antes de compartilhar o arquivo.
+A sincronia entre aparelhos que a Samsung recebeu na 1.3.40 chega a todas as versões. Deixar a TV pausada não desfaz mais o que você continuou vendo no celular, a pausa sobe na hora e no segundo certo, e série nova volta a chegar em Continuar assistindo pelo WeTrakr, pelo Simkl e pelo MDBList. No Android, o próximo episódio não entra mais já marcado como visto, nem abre no fim quando a primeira fonte dele falha.
+Na Samsung, o controle agora chega aos cartões de Últimos trailers da Início.
+O Linux ainda está na 0.2.11, sem estas correções.
+As novidades desta versão foram testadas em testes automáticos, ainda sem TV e celular físicos.
+
+[Android, LG, Samsung e Windows](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.38) · [Linux x64 e ARM64](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.11) · [Roku](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.14)
 
 ### Samsung Tizen 1.3.40
 
@@ -193,7 +205,7 @@ de piscar, com uma grade larga e rolagem infinita. O Melhorar imagem agora tamb�
 
 O Windows 0.2.17 e o Linux 0.2.2 levam a interface nova, com tudo o que está acima. O Roku 1.0.4 ganha o pôster personalizado.
 
-[Baixar a v1.0.37](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.37) (Android, LG e Windows), [baixar a Samsung 1.3.40](https://github.com/LucasR0cha/JOTV-Android/releases/tag/tizen-v1.3.40), [baixar o Linux 0.2.11](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.11) e [baixar o Roku 1.0.14](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.14).
+[Baixar a v1.0.38](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.38) (Android, LG, Samsung e Windows), [baixar o Linux 0.2.11](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.11) e [baixar o Roku 1.0.14](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.14).
 
 ### Perfis independentes
 
@@ -448,6 +460,13 @@ atualizar ou deixar para depois. O backup JSON guarda seus dados fora do aplicat
 transferido entre celular, computador e TV pela rede local. Chaves e sessões ficam fora do backup
 por padrão, e a restauração pede confirmação. As ações de limpar históricos e desconectar contas
 também pedem confirmação.
+
+Sem as chaves, addon configurado, lista de canais, conta Xtream, guia e repositório de plugins vão sem o
+link, porque o endereço deles pode levar senha. No mesmo aparelho a restauração completa com os links que
+já estão nele. Em outro aparelho o app diz o que falta adicionar de novo, e os favoritos de canais só
+voltam se a lista já estiver nele. As imagens e os vídeos das coleções vão com o endereço inteiro, então
+confira se algum deles tem chave antes de compartilhar o arquivo. Para levar tudo para um aparelho seu,
+ligue **Incluir chaves e sessões** e guarde bem o arquivo.
 
 ### Plugins mais rápidos
 
@@ -846,7 +865,7 @@ Quando não há aviso, o recurso vale em todos os aparelhos. Nas tabelas, **Todo
 
 | Recurso | Onde vale |
 |---|---|
-| Backup JSON que leva addons, fontes ao vivo, catálogo, plugins, layout da Início, favoritos Xtream, Usenet e o resto do perfil, por arquivo ou pela rede local com PIN. Chaves e sessões ficam de fora por padrão | Todos, menos o Roku |
+| Backup JSON que leva addons, fontes ao vivo, catálogo, plugins, layout da Início, favoritos Xtream, Usenet e o resto do perfil, por arquivo ou pela rede local com PIN. Chaves, sessões e links de addons, listas e serviços ficam de fora por padrão | Todos, menos o Roku |
 | Menus Lateral, Superior e Oculto por perfil | Android TV, LG, Samsung, Windows e Linux |
 | Temas Grafite, Azul e Verde, movimento reduzido e Tamanho da interface (Padrão, Médio e Grande, este na Android TV e na Samsung) | Android TV, LG, Samsung, Windows e Linux |
 | Opção de ocultar a aba Addons do menu | Todos, menos o Roku |
@@ -870,15 +889,15 @@ Também não existem no Roku as fileiras Novos episódios e de trailers, a Minha
 ## Versões compatíveis
 
 Todos os arquivos ficam na página de **[Releases](../../releases)**. Não precisa compilar nada.
-O Android, a LG e o Windows estão na [release v1.0.37](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.37). A Samsung, o Linux e o Roku têm cada um a sua release, a [tizen-v1.3.40](https://github.com/LucasR0cha/JOTV-Android/releases/tag/tizen-v1.3.40), a [linux-v0.2.11](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.11) e a [roku-v1.0.14](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.14). As versões do Linux e do Roku têm numeração própria.
+O Android, a LG, a Samsung e o Windows estão na [release v1.0.38](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.38). O Linux e o Roku têm cada um a sua release, a [linux-v0.2.11](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.11) e a [roku-v1.0.14](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.14). As versões do Linux e do Roku têm numeração própria.
 
 | Aparelho | Arquivo | Versão atual | Sistema mínimo |
 |---|---|---|---|
-| Celular ou tablet Android | `JOTV-v1.0.37.apk` | 1.0.37 | Android 6 ou mais novo |
-| Android TV, Google TV e TV box | `JOTV-v1.0.37.apk` | 1.0.37 | Android TV 6 ou mais novo (APK para ARM e ARM64) |
-| TV LG | `JOTV-webOS-v1.5.54.ipk` | 1.5.54 | webOS 4 ou mais novo, em modo desenvolvedor |
-| TV Samsung | `JOTV-Tizen-v1.3.40.wgt` | 1.3.40 | Tizen 3.0 ou mais novo (TVs de 2017 em diante), em modo desenvolvedor. De 2017 a 2019 abre no modo Tizen Legacy, sem Plugins e P2P |
-| Windows | `JOTV-Windows-v0.2.29-setup.exe` | 0.2.29 | Windows 10 ou 11 de 64 bits |
+| Celular ou tablet Android | `JOTV-v1.0.38.apk` | 1.0.38 | Android 6 ou mais novo |
+| Android TV, Google TV e TV box | `JOTV-v1.0.38.apk` | 1.0.38 | Android TV 6 ou mais novo (APK para ARM e ARM64) |
+| TV LG | `JOTV-webOS-v1.5.55.ipk` | 1.5.55 | webOS 4 ou mais novo, em modo desenvolvedor |
+| TV Samsung | `JOTV-Tizen-v1.3.41.wgt` | 1.3.41 | Tizen 3.0 ou mais novo (TVs de 2017 em diante), em modo desenvolvedor. De 2017 a 2019 abre no modo Tizen Legacy, sem Plugins e P2P |
+| Windows | `JOTV-Windows-v0.2.30-setup.exe` | 0.2.30 | Windows 10 ou 11 de 64 bits |
 | Linux Intel ou AMD de 64 bits | `JOTV-Linux-v0.2.11-x86_64-setup.run` | 0.2.11 | Desktop com X11 ou XWayland. Player e bibliotecas incluídos |
 | Linux ARM64 ou AArch64 | `JOTV-Linux-v0.2.11-aarch64-setup.run` | 0.2.11 | Desktop com X11 ou XWayland. Player e bibliotecas incluídos |
 | Linux Debian ou Ubuntu compatível | `JOTV-Linux-v0.2.11-amd64.deb` ou `JOTV-Linux-v0.2.11-arm64.deb` | 0.2.11 | Bibliotecas da distribuição e X11 ou XWayland |
@@ -985,7 +1004,7 @@ A TV de 2016 (Tizen 2.4) não é atendida.
 <details>
 <summary><b>Windows</b></summary>
 
-1. Baixe o `JOTV-Windows-v<versão>-setup.exe` da [release v1.0.37](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.37) e abra.
+1. Baixe o `JOTV-Windows-v<versão>-setup.exe` da [release v1.0.38](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.38) e abra.
 2. O instalador não tem assinatura digital paga, então o Windows pode avisar que protegeu o computador. Clique em **Mais informações** e depois em **Executar assim mesmo**.
 3. O JOTV abre em tela cheia. F11 ou Alt+Enter alternam a tela cheia, e o mouse no topo da tela mostra os botões de sair da tela cheia, minimizar e fechar.
 
