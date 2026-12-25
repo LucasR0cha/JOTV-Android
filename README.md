@@ -15,6 +15,7 @@ O catálogo vem do TMDB, em português. Os vídeos vêm dos addons e dos plugins
 [![Baixar para Android](https://img.shields.io/badge/Android-baixar%20o%20APK-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.38)
 [![Baixar para LG webOS](https://img.shields.io/badge/LG%20webOS-baixar%20o%20IPK-A50034?style=for-the-badge&logo=lg&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.38)
 [![Baixar para Samsung Tizen](https://img.shields.io/badge/Samsung%20Tizen-baixar%20o%20WGT-1428A0?style=for-the-badge&logo=samsung&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.38)
+[![Baixar o JOTV Nativo para Samsung](https://img.shields.io/badge/Samsung%20nativo-baixar%20o%20TPK-1428A0?style=for-the-badge&logo=samsung&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/tizen-nativo-v0.1.0)
 [![Baixar para Windows](https://img.shields.io/badge/Windows-baixar%20o%20instalador-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.38)
 [![Baixar para Linux](https://img.shields.io/badge/Linux-x64%20e%20ARM64-FCC624?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.11)
 [![Baixar para Roku](https://img.shields.io/badge/Roku-baixar%20o%20ZIP-6C3C97?style=for-the-badge&logo=roku&logoColor=white)](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.15)
@@ -38,6 +39,15 @@ próprio perfil com lista, histórico e progresso.
 O JOTV não hospeda nem distribui vídeo nenhum. Leia o [aviso legal](#aviso-legal).
 
 ## Novidades
+
+### JOTV Nativo para Samsung 0.1.0
+
+A Samsung ganhou um segundo app, escrito em C# e desenhado direto pela TV, sem o navegador por baixo. Ele faz o que o JOTV da Samsung já faz e ainda toca o som DTS, DTS-HD e TrueHD que a TV recusa, em estéreo. O JOTV de sempre (`.wgt`) continua sendo a versão principal e não muda. Os dois podem ficar na mesma TV, cada um com o seu ícone.
+Numa TV Samsung de 2018 emulada, depois de andar pela Início, ele ficou entre 86 e 105 MB de memória e o `.wgt` entre 141 e 211 MB. A tela muda de 0,13 a 0,17 segundo depois da seta, contra 0,21 a 0,50. Reaberto poucos minutos depois, o `.wgt` ainda enche a tela primeiro, porque guarda as capas no disco da TV.
+Serve para TVs de 2018 em diante (Tizen 4.0 ou mais novo). Por ser um app à parte ele começa vazio, e as notas da versão mostram como levar os seus dados.
+Foi testado em emuladores de TV Samsung e ainda não foi visto numa TV de verdade. Se algo não funcionar, o `.wgt` continua valendo, e uma issue com o modelo e o ano da TV ajuda muito.
+
+[Baixar o JOTV Nativo 0.1.0](https://github.com/LucasR0cha/JOTV-Android/releases/tag/tizen-nativo-v0.1.0)
 
 ### JOTV 1.0.38
 
@@ -691,6 +701,15 @@ mais o editor de coleções, downloads, Chromecast e Picture in Picture. No play
   </tr>
 </table>
 
+### Capturas do JOTV Nativo para Samsung
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/readme/samsung-nativo-inicio.jpg" alt="Início do JOTV Nativo numa TV Samsung"><br><b>Início</b><br><sub>Início da versão 0.1.0 num emulador de TV Samsung de 2018 (Tizen 4.0).</sub></td>
+    <td width="50%"><img src="docs/readme/samsung-nativo-detalhe.jpg" alt="Detalhe com o ponto salvo e as fontes no JOTV Nativo"><br><b>Detalhe e fontes</b><br><sub>Continuar do ponto salvo e a lista de fontes com filtros.</sub></td>
+  </tr>
+</table>
+
 ## No Windows
 
 O mesmo app da TV no computador, leve e em tela cheia, com o vídeo tocando no mpv e os controles do
@@ -897,7 +916,7 @@ Também não existem no Roku as fileiras Novos episódios e de trailers, a Minha
 ## Versões compatíveis
 
 Todos os arquivos ficam na página de **[Releases](../../releases)**. Não precisa compilar nada.
-O Android, a LG, a Samsung e o Windows estão na [release v1.0.38](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.38). O Linux e o Roku têm cada um a sua release, a [linux-v0.2.11](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.11) e a [roku-v1.0.15](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.15). As versões do Linux e do Roku têm numeração própria.
+O Android, a LG, a Samsung e o Windows estão na [release v1.0.38](https://github.com/LucasR0cha/JOTV-Android/releases/tag/v1.0.38). O Linux, o Roku e o app nativo da Samsung têm cada um a sua release, a [linux-v0.2.11](https://github.com/LucasR0cha/JOTV-Android/releases/tag/linux-v0.2.11), a [roku-v1.0.15](https://github.com/LucasR0cha/JOTV-Android/releases/tag/roku-v1.0.15) e a [tizen-nativo-v0.1.0](https://github.com/LucasR0cha/JOTV-Android/releases/tag/tizen-nativo-v0.1.0). Os três têm numeração própria.
 
 | Aparelho | Arquivo | Versão atual | Sistema mínimo |
 |---|---|---|---|
@@ -905,13 +924,12 @@ O Android, a LG, a Samsung e o Windows estão na [release v1.0.38](https://githu
 | Android TV, Google TV e TV box | `JOTV-v1.0.38.apk` | 1.0.38 | Android TV 6 ou mais novo (APK para ARM e ARM64) |
 | TV LG | `JOTV-webOS-v1.5.55.ipk` | 1.5.55 | webOS 4 ou mais novo, em modo desenvolvedor |
 | TV Samsung | `JOTV-Tizen-v1.3.41.wgt` | 1.3.41 | Tizen 3.0 ou mais novo (TVs de 2017 em diante), em modo desenvolvedor. De 2017 a 2019 abre no modo Tizen Legacy, sem Plugins e P2P |
+| TV Samsung, app nativo | `JOTV-TizenNativo-v0.1.0.tpk` | 0.1.0 | Tizen 4.0 ou mais novo (TVs de 2018 em diante), em modo desenvolvedor. Convive com o `.wgt` na mesma TV |
 | Windows | `JOTV-Windows-v0.2.30-setup.exe` | 0.2.30 | Windows 10 ou 11 de 64 bits |
 | Linux Intel ou AMD de 64 bits | `JOTV-Linux-v0.2.11-x86_64-setup.run` | 0.2.11 | Desktop com X11 ou XWayland. Player e bibliotecas incluídos |
 | Linux ARM64 ou AArch64 | `JOTV-Linux-v0.2.11-aarch64-setup.run` | 0.2.11 | Desktop com X11 ou XWayland. Player e bibliotecas incluídos |
 | Linux Debian ou Ubuntu compatível | `JOTV-Linux-v0.2.11-amd64.deb` ou `JOTV-Linux-v0.2.11-arm64.deb` | 0.2.11 | Bibliotecas da distribuição e X11 ou XWayland |
 | TV ou aparelho Roku | `JOTV-Roku-v1.0.15.zip` | 1.0.15 | Roku OS 9.4 ou mais novo, com o modo desenvolvedor ligado |
-
-Um app nativo para Samsung está em desenvolvimento e ainda não foi publicado.
 
 ## Instalação
 
@@ -1006,6 +1024,13 @@ O arquivo não serve para a loja da Samsung.
 O mesmo arquivo serve para qualquer TV com Tizen 3.0 ou mais nova. Em TVs de 2017 a 2019 (Tizen 3.0, 4.0 e 5.0)
 ele abre no modo **Tizen Legacy**, sem Plugins e sem P2P. Em TVs de 2020 em diante abre no modo completo.
 A TV de 2016 (Tizen 2.4) não é atendida.
+
+**App nativo (`.tpk`)**
+
+O [JOTV Nativo](https://github.com/LucasR0cha/JOTV-Android/releases/tag/tizen-nativo-v0.1.0) é outro app, para TVs de 2018 em diante, e não troca o `.wgt`.
+
+- **TV de 2018 a 2022.** Use o [TizenBrew Installer](https://github.com/reisxd/TizenBrewInstaller/releases) 1.1.3 ou mais novo e escolha o arquivo `.tpk`, ou siga os passos 1 a 3 acima e rode `sdb install JOTV-TizenNativo-v<versão>.tpk`.
+- **TV de 2023 em diante (Tizen 7).** Ela pede um pacote assinado com a sua conta Samsung. O TizenBrew Installer cuida disso. Pelo Tizen Studio são os mesmos passos de cima, com o arquivo `.tpk` e `-t tpk` no lugar de `-t wgt`.
 
 </details>
 
@@ -1170,6 +1195,9 @@ usada vem de [zhongfly/mpv-winbuild](https://github.com/zhongfly/mpv-winbuild/re
 O Linux usa a [libmpv](https://github.com/mpv-player/mpv). O pacote Debian depende da biblioteca da
 distribuição, e o instalador completo inclui a biblioteca, suas dependências e os arquivos de licença.
 O código-fonte do pacote Ubuntu fica na [página do mpv no Launchpad](https://launchpad.net/ubuntu/+source/mpv).
+
+O decodificador de som da LG, da Samsung e do app nativo usa partes do [FFmpeg](https://ffmpeg.org) 7.1.1, sob a GNU LGPL 2.1.
+O código e os scripts para refazer essa biblioteca estão no `JOTV-TizenNativo-v0.1.0-codigo-do-som.zip` da [release do app nativo](https://github.com/LucasR0cha/JOTV-Android/releases/tag/tizen-nativo-v0.1.0).
 
 O motor de plugins leva o QuickJS e bibliotecas JavaScript de código aberto. As licenças ficam em
 `app/src/main/assets/plugins/LICENSES.txt`.
