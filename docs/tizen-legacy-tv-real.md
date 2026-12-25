@@ -114,3 +114,21 @@ mesmo cadastrado na TV (ver o erro do `sdb connect` acima).
    sem P2P, então escolha addons HTTP.
 7. Se o `sdb connect` falhar com ping respondendo, volte ao Host PC IP —
    é o IP do computador que mudou.
+
+## Atualização v1.3.40 (2026-12-24)
+
+A v1.3.40 foi instalada por cima da anterior na mesma UN50MU6100 (2017),
+sem desinstalar, pelo mesmo caminho: conferir IP do PC, `sdb connect` e
+`tizen install -n JOTV-Tizen-v1.3.40.wgt -t <nome-da-tv>`. Instalação
+confirmada na TV real.
+
+## Sugestão: aviso de atualização dentro do app
+
+Hoje quem usa Tizen só descobre versão nova abrindo o GitHub no PC. Um
+aviso dentro do app ajudaria muito: consultar as releases, comparar com a
+versão instalada e mostrar popup com as novidades e QR/link do `.wgt`.
+
+Limite honesto: app instalado pelo modo desenvolvedor não se autoinstala
+`.wgt` sozinho na Samsung; a instalação continua pelo PC. O aviso não
+resolve isso, mas o usuário descobre a atualização na TV, como acontece em
+outros apps (ex.: Revera).
