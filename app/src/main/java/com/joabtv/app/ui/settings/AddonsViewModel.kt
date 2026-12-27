@@ -112,10 +112,12 @@ class AddonsViewModel @Inject constructor(
             return
         }
         _uiState.update { it.copy(installing = true, error = null, installedNow = null) }
+        val profile = prefs.profileId.value
         viewModelScope.launch {
             val m = stremio.getManifest(url)
-            if (m == null) {
-                _uiState.update { it.copy(installing = false, error = "Não consegui ler o manifest desse endereço") }
+            // Trocou de perfil com o manifesto a caminho. O addon era para o outro.
+            if (m == null || prefs.profileId.value != profile) {
+                _uiState.update { it.copy(installing = false, error = if (m == null) "Não consegui ler o manifest desse endereço" else "O perfil mudou. O addon não foi instalado.") }
                 return@launch
             }
             // Mesmo critério que installAddon usa de verdade (URL OU id do manifest). Sem isso,
@@ -154,11 +156,12 @@ class AddonsViewModel @Inject constructor(
             _uiState.update { it.copy(error = "Já existe um addon com esse endereço.") }
             return
         }
+        val profile = prefs.profileId.value
         viewModelScope.launch {
             _uiState.update { it.copy(installing = true, error = null) }
             val m = stremio.getManifest(url)
-            if (m == null) {
-                _uiState.update { it.copy(installing = false, error = "Esse endereço não respondeu como addon.") }
+            if (m == null || prefs.profileId.value != profile) {
+                _uiState.update { it.copy(installing = false, error = if (m == null) "Esse endereço não respondeu como addon." else "O perfil mudou. O endereço não foi trocado.") }
                 return@launch
             }
             val list = _uiState.value.addons.map {

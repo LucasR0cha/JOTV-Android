@@ -19,7 +19,7 @@
     if (!raw || !/^[A-Za-z0-9._-]+$/.test(raw)) return '';
     var host = raw.toLowerCase();
     if (/(^localhost$|\.localhost$|\.local$|\.internal$)/.test(host)) return '';
-    // Nome de site pode começar com número (112234152.xyz, 1.exemplo.workers.dev). Só é endereço IP quando o último trecho também é
+    // Nome de site pode começar com número (112234152.example, 1.exemplo.workers.dev). Só é endereço IP quando o último trecho também é
     // número, decimal ou 0x, que é a regra de URL do navegador. Forma curta (127.1), hexadecimal, octal e inteiro único são recusados.
     if (/(?:^|\.)(?:0x[\da-f]*|\d+)$/i.test(host)) {
       if (!/^(?:0|[1-9]\d{0,2})(?:\.(?:0|[1-9]\d{0,2})){3}$/.test(host)) return '';
@@ -76,7 +76,11 @@
   }
   function repository(raw, url) {
     url = normalize(url);
-    if (/\.js(?:\?|$)/i.test(url)) return { name: decodeURIComponent(url.split('/').pop().split('?')[0]).replace(/\.js$/i, ''), version: '', description: 'Provedor JavaScript individual', kind: 'script', url: url, providers: [provider({ id: 'script', name: url.split('/').pop().split('?')[0], filename: url }, url, 0)] };
+    if (/\.js(?:\?|$)/i.test(url)) {
+      var file = url.split('/').pop().split('?')[0], shown = file;
+      try { shown = decodeURIComponent(file); } catch (e) { /* nome com % solto fica cru */ }
+      return { name: shown.replace(/\.js$/i, ''), version: '', description: 'Provedor JavaScript individual', kind: 'script', url: url, providers: [provider({ id: 'script', name: file, filename: url }, url, 0)] };
+    }
     if (typeof raw === 'string') { if (raw.length > 1024 * 1024) fail('O manifesto ultrapassou o tamanho permitido.'); try { raw = JSON.parse(raw); } catch (e) { fail('O endereço não retornou um manifesto JSON válido.'); } }
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) fail('O manifesto não descreve um repositório compatível.');
     var entries = raw.scrapers || raw.providers;
@@ -160,22 +164,40 @@
       var match = /\b(2160|1440|1080|720|480|360|240)p?\b/i.exec(String(s.quality || '') + ' ' + label + ' ' + desc);
       var rank = match ? Number(match[1]) : /\b4k\b/i.test(label + desc) ? 2160 : /\b(?:fhd|full.?hd)\b/i.test(label + desc) ? 1080 : 0;
       return { url: url, label: label || name, description: desc, qualityRank: rank, headers: requestHeaders, type: text(s.type, 32), language: text(s.language, 80),
-        subtitles: (Array.isArray(s.subtitles) ? s.subtitles : []).slice(0, 40).map(function (sub) { var u = publicUrl(sub.url || sub.file || ''); return u ? { url: u, language: text(sub.language || sub.lang, 80), label: text(sub.name || sub.label || sub.language || 'Legenda', 160), headers: headers(sub.headers) } : null; }).filter(Boolean) };
+        subtitles: (Array.isArray(s.subtitles) ? s.subtitles : []).filter(Boolean).slice(0, 40).map(function (sub) { var u = publicUrl(sub.url || sub.file || ''); return u ? { url: u, language: text(sub.language || sub.lang, 80), label: text(sub.name || sub.label || sub.language || 'Legenda', 160), headers: headers(sub.headers) } : null; }).filter(Boolean) };
     }).filter(Boolean).slice(0, 80).sort(function (a, b) { return b.qualityRank - a.qualityRank; });
   }
   function subtitles(body) {
     if (typeof body !== 'string' || body.length > 2 * 1024 * 1024) return [];
     function seconds(value) { var parts = value.replace(',', '.').split(':').map(Number); return parts.length === 3 ? parts[0] * 3600 + parts[1] * 60 + parts[2] : parts.length === 2 ? parts[0] * 60 + parts[1] : NaN; }
-    return body.replace(/^\ufeff/, '').split(/\r?\n\s*\r?\n/).slice(0, 25000).map(function (block) {
+    // Sinal que abre e não fecha fica como texto. O $ faz a busca parar ali, senão milhares deles prendem a tela.
+    function drop(all, end) { return end ? '' : all; }
+    function byStart(a, b) { return a.start - b.start; }
+    body = body.replace(/^\ufeff/, '');
+    // ASS e SSA. A linha Format diz a ordem das colunas e o texto é a última. O código \p com número é desenho e não fala.
+    var cols = 0, a = -1, b = -1, ass = [];
+    if (/^Dialogue:/m.test(body)) body.split(/\r?\n/).slice(0, 60000).forEach(function (line) {
+      var m = /^(Format|Dialogue):(.*)/.exec(line);
+      if (!m) { if (line.charAt(0) === '[') a = -1; return; }
+      var v = m[2].split(',');
+      if (m[1] === 'Format') { v = v.map(function (c) { return c.trim(); }); cols = v.length; a = v.indexOf('Start'); b = v.indexOf('End'); return; }
+      var value = v.slice(cols - 1).join(',');
+      if (a < 0 || b < 0 || v.length < cols || /\\p[1-9]/.test(value)) return;
+      value = value.replace(/\{[^{}]*\}/g, '').replace(/\\n/gi, '\n').replace(/\\h/g, ' ').slice(0, 4000).trim();
+      var start = seconds(v[a].trim()), end = seconds(v[b].trim());
+      if (isFinite(start) && isFinite(end) && start >= 0 && end > start && value) ass.push({ start: start, end: end, text: value });
+    });
+    if (ass.length) return ass.sort(byStart);
+    return body.split(/\r?\n\s*\r?\n/).slice(0, 25000).map(function (block) {
       var lines = block.split(/\r?\n/), index = -1;
       for (var i = 0; i < Math.min(lines.length, 3); i++) if (lines[i].indexOf('-->') >= 0) { index = i; break; }
       if (index < 0) return null;
       var range = /^\s*([\d:.,]+)\s*-->\s*([\d:.,]+)/.exec(lines[index]);
       if (!range) return null;
       var start = seconds(range[1]), end = seconds(range[2]);
-      var value = lines.slice(index + 1).join('\n').replace(/<[^>]*>/g, '').replace(/\{\\[^}]*\}/g, '').slice(0, 4000).trim();
+      var value = lines.slice(index + 1).join('\n').replace(/<[^>]*(>|$)/g, drop).replace(/\{\\[^}]*(\}|$)/g, drop).slice(0, 4000).trim();
       return isFinite(start) && isFinite(end) && start >= 0 && end > start && value ? { start: start, end: end, text: value } : null;
-    }).filter(Boolean).sort(function (a, b) { return a.start - b.start; });
+    }).filter(Boolean).sort(byStart);
   }
   return { text: text, publicUrl: publicUrl, normalize: normalize, resolve: resolve, headers: headers, repository: repository, fields: fields, settings: settings, streams: streams, subtitles: subtitles };
 }));

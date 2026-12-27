@@ -129,8 +129,9 @@ object AddonLinks {
 
     fun baseOf(url: String) = url.trim().removeSuffix("/manifest.json").trimEnd('/')
 
+    /** Servidor do endereço, sem usuário e senha. É o nome mostrado de um addon sem nome. */
     fun hostOf(url: String): String =
-        Regex("^https?://([^/]+)", RegexOption.IGNORE_CASE).find(url.trim())?.groupValues?.get(1)
+        Regex("^https?://([^/]+)", RegexOption.IGNORE_CASE).find(url.trim())?.groupValues?.get(1)?.substringAfterLast('@')
             ?: url.take(40)
 
     /**

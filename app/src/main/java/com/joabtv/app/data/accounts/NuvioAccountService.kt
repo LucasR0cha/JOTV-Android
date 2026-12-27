@@ -347,16 +347,18 @@ class NuvioAccountService @Inject constructor(
     ): Result<Boolean> {
         var useOrigin = origin
         var accepted = origin != null
+        // Os lotes são todos da mesma conta, mesmo que alguém troque entre um e outro.
+        val entered = _since.value
         for (chunk in items.chunked(SyncPlan.BATCH)) {
             val (name, body) = build(chunk, useOrigin)
-            val r = rpcRaw(name, body).getOrElse { return Result.failure(it) }
+            val r = rpcRaw(name, body, entered).getOrElse { return Result.failure(it) }
             if (r.code in 200..299) continue
             // O PostgREST casa a função pelo conjunto de nomes de parâmetros. Sem o p_origin_client_id é outra assinatura.
             if (useOrigin != null && functionMissing(r)) {
                 useOrigin = null
                 accepted = false
                 val (n2, b2) = build(chunk, null)
-                val r2 = rpcRaw(n2, b2).getOrElse { return Result.failure(it) }
+                val r2 = rpcRaw(n2, b2, entered).getOrElse { return Result.failure(it) }
                 if (r2.code in 200..299) continue
                 return Result.failure(IllegalStateException(errorOf(r2.text, r2.code)))
             }
@@ -382,12 +384,18 @@ class NuvioAccountService @Inject constructor(
 
     // ── HTTP ────────────────────────────────────────────────────────────────────
 
-    /** Sessão válida, renovada quando falta pouco para vencer. null sem login ou sem renovação. */
-    private fun fresh(): NuvioSession? {
+    /**
+     * Sessão válida, renovada quando falta pouco para vencer ou quando o servidor acabou de recusar o token [refused]. null sem
+     * login ou sem renovação. Uma renovação por vez, porque o token de renovação só vale uma vez e a segunda derrubava a conta.
+     */
+    @Synchronized
+    private fun fresh(refused: String? = null): NuvioSession? {
         val s = _session.value ?: return null
-        if (s.expiresAt - System.currentTimeMillis() > 60_000) return s
+        if (s.access != refused && s.expiresAt - System.currentTimeMillis() > 60_000) return s
         val r = post("${s.server}/auth/v1/token?grant_type=refresh_token", JSONObject().put("refresh_token", s.refresh), s.key, null)
         val o = r.second
+        // Saiu ou entrou em outra conta enquanto renovava. A resposta atrasada não volta a sessão antiga nem apaga a nova.
+        if (_session.value !== s) return null
         if (r.first !in 200..299 || o == null || o.optString("access_token").isBlank()) {
             if (r.first in 400..499) expire()
             return null
@@ -408,20 +416,25 @@ class NuvioAccountService @Inject constructor(
     /**
      * Chamada de função do servidor com renovação de sessão (401) e uma espera educada quando o servidor
      * pede calma (429 ou 503 com Retry-After, no máximo 30 s). Quem chama decide o que fazer com o código.
+     * [entered] é a entrada de quem pediu. Se a pessoa entra em outra conta no meio o pedido não sai nem se repete, senão o que
+     * era de uma conta iria para a outra.
      */
-    private suspend fun rpcRaw(name: String, params: JSONObject): Result<Raw> = withContext(Dispatchers.IO) {
+    private suspend fun rpcRaw(name: String, params: JSONObject, entered: Long = _since.value): Result<Raw> = withContext(Dispatchers.IO) {
+        val moved = { Result.failure<Raw>(IllegalStateException("A conta Nuvio mudou. Tente de novo.")) }
         val s = fresh() ?: return@withContext Result.failure(IllegalStateException("Entre na conta Nuvio"))
+        if (_since.value != entered) return@withContext moved()
         var r = postRaw("${s.server}/rest/v1/rpc/$name", params, s.key, s.access)
         if (r.code == 401) {
             // Token recusado antes da hora. Força a renovação uma vez.
-            _session.value = s.copy(expiresAt = 0)
-            val again = fresh() ?: return@withContext Result.failure(IllegalStateException("A sessão do Nuvio acabou. Entre de novo."))
+            if (_since.value != entered) return@withContext moved()
+            val again = fresh(refused = s.access) ?: return@withContext Result.failure(IllegalStateException("A sessão do Nuvio acabou. Entre de novo."))
             r = postRaw("${again.server}/rest/v1/rpc/$name", params, again.key, again.access)
         }
         if (r.code == 429 || r.code == 503) {
             val wait = ((r.retryAfter?.trim()?.toLongOrNull() ?: 1L) * 1000L).coerceIn(500L, 30_000L)
             kotlinx.coroutines.delay(wait)
             val cur = _session.value ?: return@withContext Result.failure(IllegalStateException("A sessão do Nuvio acabou. Entre de novo."))
+            if (_since.value != entered) return@withContext moved()
             r = postRaw("${cur.server}/rest/v1/rpc/$name", params, cur.key, cur.access)
         }
         Result.success(r)

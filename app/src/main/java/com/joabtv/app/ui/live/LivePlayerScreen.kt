@@ -55,6 +55,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import com.joabtv.app.data.remote.authOnlyAt
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -177,7 +178,7 @@ fun LivePlayerScreen(channelId: String, onBack: () -> Unit, viewModel: LivePlaye
             try {
                 val stream = selected ?: viewModel.stream(c, retries)
                 sourceLabel = stream.label
-                val http = OkHttpDataSource.Factory(com.joabtv.app.data.remote.AppDns.mediaClient)
+                val http = OkHttpDataSource.Factory(com.joabtv.app.data.remote.AppDns.mediaClient.authOnlyAt(stream.url))
                     .setDefaultRequestProperties(stream.headers)
                     .setUserAgent(stream.headers["User-Agent"] ?: "Mozilla/5.0 (Linux; Android) JOTV")
                 val item = MediaItem.Builder().setUri(stream.url).apply {

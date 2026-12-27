@@ -463,7 +463,10 @@ fun SettingsScreen(
                 SettingsSection("Aparência")
                 val appearance by viewModel.appearance.collectAsStateWithLifecycle()
                 val showAddons by viewModel.menuAddons.collectAsStateWithLifecycle()
-                AppearanceSettings(appearance, viewModel::setTheme, viewModel::setMotion, viewModel::setMenu, viewModel::setUiSize, showAddons, viewModel::setMenuAddons)
+                AppearanceSettings(
+                    appearance, viewModel::setTheme, viewModel::setMotion, viewModel::setMenu, viewModel::setUiSize,
+                    showAddons, if (me.kids) null else viewModel::setMenuAddons, // o menu do perfil infantil nunca tem Addons
+                )
                 PosterTemplateSettings(viewModel)
 
                 // Addons, Aparelho e TMDB somem no perfil infantil — só quem já passou pelo PIN

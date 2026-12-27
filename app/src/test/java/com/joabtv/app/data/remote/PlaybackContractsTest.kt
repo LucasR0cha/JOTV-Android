@@ -143,6 +143,30 @@ class PlaybackContractsTest {
         assertEquals(listOf(declared.getValue("referer")), requests)
     }
 
+    @Test fun senhaDaFonteSoVaiAoServidorDela() {
+        val seen = mutableListOf<Pair<String, String?>>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            seen += chain.request().url.host to chain.request().header("Authorization")
+            assertEquals("https://addon.example/", chain.request().header("Referer"))
+            response(chain.request(), 200)
+        }.build()
+        fun sent(home: String, to: String): String? {
+            seen.clear()
+            val request = Request.Builder().url(to).header("Authorization", "Bearer teste").header("Referer", "https://addon.example/").build()
+            client.authOnlyAt(home).newCall(request).execute().close()
+            return seen.single().second
+        }
+        val home = "https://video.example/lista.m3u8"
+        assertEquals("Bearer teste", sent(home, home))
+        assertEquals("Bearer teste", sent(home, "https://VIDEO.example/pedaco1.ts"))
+        assertEquals("Bearer teste", sent("http://video.example/lista.m3u8", "https://video.example/pedaco1.ts"))
+        assertNull(sent(home, "https://cdn.example/pedaco1.ts"))
+        assertNull(sent(home, "https://video.example.outro.example/pedaco1.ts"))
+        assertNull(sent(home, "http://video.example/pedaco1.ts"))
+        assertNull(sent(home, "https://video.example:8443/chave"))
+        assertNull(sent("http://video.example:8080/lista.m3u8", "https://video.example/pedaco1.ts"))
+    }
+
     private fun response(request: Request, code: Int, body: String = ""): Response =
         Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(code).message("teste")
             .header("Content-Type", "application/octet-stream").body(body.toResponseBody()).build()

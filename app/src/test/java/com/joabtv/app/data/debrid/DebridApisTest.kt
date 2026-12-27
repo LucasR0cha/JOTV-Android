@@ -38,6 +38,16 @@ class DebridApisTest {
         {"id":3,"path":"/Show/sample.mkv","bytes":10,"selected":0}]"""
 
     @Test
+    fun `conta renovada fica no mesmo lugar da lista`() {
+        val rd = DebridAccount(DebridProvider.REAL_DEBRID, "token-velho", refresh = "r")
+        val tb = DebridAccount(DebridProvider.TORBOX, "chave")
+        val fresh = rd.copy(token = "token-novo")
+        // Sem preferida, a primeira da lista resolve os torrents. A renovação jogava a conta para o fim e o serviço trocava sozinho.
+        assertEquals(listOf(fresh, tb), listOf(rd, tb).with(fresh))
+        assertEquals(listOf(tb, rd), listOf(tb).with(rd))
+    }
+
+    @Test
     fun `real-debrid com cache devolve o link do episodio certo`() {
         var infoCalls = 0
         val http = FakeHttp(mutableListOf(
@@ -146,6 +156,10 @@ class DebridApisTest {
         // Sem ordem confiável e sem dica, o episódio da tela decide.
         assertEquals(1, TorrentFiles.pickDebrid(files, byIdx, indexReliable = false, season = 1, episode = 2)?.index)
         assertEquals(2, TorrentFiles.pickDebrid(files, TorrentSpec(hash, emptyList()), indexReliable = false)?.index)
+        // A temporada 0 é a dos especiais. Filme não manda episódio e segue com o maior vídeo.
+        val special = files + TorrentFile(3, "Pack/extras/Show.S00E02.mkv", 100)
+        assertEquals(3, TorrentFiles.pickDebrid(special, TorrentSpec(hash, emptyList()), indexReliable = false, season = 0, episode = 2)?.index)
+        assertEquals(2, TorrentFiles.pickDebrid(special, TorrentSpec(hash, emptyList()), indexReliable = false, season = 0, episode = 0)?.index)
     }
 
     @Test

@@ -6,6 +6,8 @@ import com.google.gson.Gson
 import com.joabtv.app.data.accounts.Account
 import com.joabtv.app.data.accounts.AccountImporter
 import com.joabtv.app.data.accounts.NuvioAccountService
+import com.joabtv.app.data.accounts.NuvioProfile
+import com.joabtv.app.data.accounts.NuvioSession
 import com.joabtv.app.data.accounts.StremioAccountService
 import com.joabtv.app.data.local.PlatformPrefs
 import com.joabtv.app.data.local.dao.MovieHistoryDao
@@ -41,11 +43,15 @@ class HistorySyncStremioTest {
     private val account = ConcurrentHashMap<String, JSONObject>()
     private val calls = java.util.Collections.synchronizedList(ArrayList<String>())
 
+    /** Acontece no meio de um pedido, antes de o servidor responder. Serve para trocar de conta com a rodada andando. */
+    @Volatile private var midway: ((method: String, body: JSONObject) -> Unit)? = null
+
     /** O que o TMDB faz com a busca. Responder a série, responder vazio (título que ele não conhece) ou falhar. */
     @Volatile private var tmdbAnswer: String? = FOUND
 
     private val context = FakeContext().apply {
-        getSharedPreferences("joabtv_accounts", 0).edit().putString("stremio_auth", "CHAVE").putString("stremio_email", "pessoa@example.test").apply()
+        getSharedPreferences("joabtv_accounts", 0).edit().putString("stremio_auth", "CHAVE").putString("stremio_email", "pessoa@example.test")
+            .putString("nuvio_session", nuvioSession("TOKEN-A", "pessoa@example.test")).putLong("nuvio_since", 1L).apply()
         getSharedPreferences("joabtv_sync", 0).edit().putBoolean("main.stremio.on", true).apply()
         getSharedPreferences("joabtv_prefs", 0).edit().putString("tmdb_api_key", "chave-de-teste").apply()
     }
@@ -61,15 +67,23 @@ class HistorySyncStremioTest {
     private val store = SyncStore(context)
     private val ids = SyncIds(store, tmdb, prefs)
     private val stremio = StremioAccountService(context).also { s ->
-        val http = OkHttpClient.Builder().addInterceptor { c ->
-            val body = Buffer().also { c.request().body!!.writeTo(it) }.readUtf8()
-            val out = JSONObject().put("result", answer(c.request().url.pathSegments.last(), JSONObject(body))).toString()
-            Response.Builder().request(c.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK").body(out.toResponseBody("application/json".toMediaType())).build()
-        }.build()
-        StremioAccountService::class.java.getDeclaredField("client").apply { isAccessible = true }.set(s, http)
+        serve(s) { path, body, _ ->
+            val method = path.last()
+            midway?.invoke(method, body)
+            if (refused != null && body.optString("authKey") == refused) 200 to """{"error":{"code":1,"message":"Session does not exist"}}"""
+            else 200 to JSONObject().put("result", answer(method, body)).toString()
+        }
+    }
+    @Volatile private var refused: String? = null
+
+    /** Pedidos que chegaram ao servidor da Nuvio, com o token que veio em cada um. */
+    private val nuvioCalls = java.util.Collections.synchronizedList(ArrayList<Pair<String, String>>())
+    @Volatile private var nuvioAnswer: (method: String, token: String) -> Pair<Int, String> = { _, _ -> 200 to "[]" }
+    private val nuvio = NuvioAccountService(context).also { s ->
+        serve(s) { path, _, token -> nuvioCalls += path.last() to token; nuvioAnswer(path.last(), token) }
     }
     private val sync = HistorySync(
-        NuvioAccountService(context), stremio, library, AccountImporter(prefs, tmdb, library, bare(StremioAddonService::class.java), ids), ids, store, prefs,
+        nuvio, stremio, library, AccountImporter(prefs, tmdb, library, bare(StremioAddonService::class.java), ids), ids, store, prefs,
     )
 
     private fun answer(method: String, body: JSONObject): Any {
@@ -80,6 +94,7 @@ class HistorySyncStremioTest {
                 val asked = body.optJSONArray("ids")?.let { a -> (0 until a.length()).map(a::getString) }
                 JSONArray(account.filterKeys { body.optBoolean("all") || it in asked.orEmpty() }.values)
             }
+            "login" -> JSONObject("""{"authKey":"CHAVE-B","user":{"email":"outra@example.test"}}""")
             "datastorePut" -> body.getJSONArray("changes").let { c -> (0 until c.length()).map(c::getJSONObject).forEach { account[it.getString("_id")] = it }; JSONObject() }
             else -> error(method)
         }
@@ -134,6 +149,118 @@ class HistorySyncStremioTest {
         assertTrue("tocando, o envio espera", account.isEmpty())
         save(637_000, stopped = true)
         until("o ponto da pausa subir") { account[IMDB]?.getJSONObject("state")?.getLong("timeOffset") == 637_000L }
+    }
+
+    /** Entra em outra conta Stremio na hora em que o servidor recebe o primeiro pedido [at]. */
+    private fun switchAt(at: String) {
+        midway = { method, _ -> if (method == at) { midway = null; runBlocking { stremio.login("outra@example.test", "x").getOrThrow() } } }
+    }
+
+    @Test fun trocarDeContaNoMeioDaLeituraNaoTrazOHistoricoDaOutra() = runBlocking {
+        account[IMDB] = item(637_000)
+        switchAt("datastoreGet")
+        sync.syncNow(Account.STREMIO)
+        until("a conta nova ser barrada") { store.enabled("main", "stremio") == null }
+        delay(300)
+        assertNull("o ponto da conta antiga não entra no perfil", here())
+        assertEquals("nada sobe para a conta nova", 0, calls.count { it == "datastorePut" })
+        assertEquals("outra@example.test", stremio.session.value?.email)
+    }
+
+    @Test fun trocarDeContaAntesDoEnvioNaoMandaOHistoricoParaAOutra() = runBlocking {
+        ids.remember(IMDB, true, SERIES)
+        round()
+        save(600_000, stopped = true)
+        store.addProgress("main", "stremio", "SERIES|$SERIES", System.currentTimeMillis())
+        switchAt("datastoreMeta")
+        sync.syncNow(Account.STREMIO)
+        until("a conta nova ser barrada") { store.enabled("main", "stremio") == null }
+        delay(300)
+        assertTrue("nada sobe para a conta nova", account.isEmpty())
+    }
+
+    @Test fun desligarNoMeioDaLeituraNaoGravaNada() = runBlocking {
+        account[IMDB] = item(637_000)
+        midway = { method, _ -> if (method == "datastoreGet") { midway = null; sync.setEnabled(Account.STREMIO, false) } }
+        sync.syncNow(Account.STREMIO)
+        until("o servidor responder") { calls.contains("datastoreGet") }
+        delay(500)
+        assertNull(here())
+        assertEquals(HistorySync.State.OFF, sync.status.value.getValue(Account.STREMIO).state)
+    }
+
+    @Test fun recusaDaChaveAntigaNaoDerrubaAContaNova() = runBlocking {
+        refused = "CHAVE"
+        switchAt("datastoreMeta")
+        assertTrue(stremio.libraryMeta().isFailure)
+        assertEquals("CHAVE-B", stremio.session.value?.authKey)
+        refused = "CHAVE-B"
+        assertTrue(stremio.libraryMeta().isFailure)
+        assertNull("a recusa da própria chave derruba", stremio.session.value)
+    }
+
+    private fun enterNuvio(token: String, email: String) {
+        val s = NuvioSession("https://nuvio.test", "PUBLICA", token, "R-$token", Long.MAX_VALUE, email)
+        NuvioAccountService::class.java.getDeclaredMethod("save", NuvioSession::class.java, Boolean::class.java).apply { isAccessible = true }.invoke(nuvio, s, true)
+    }
+
+    private val rowsOut = (1..SyncPlan.BATCH + 1).map { PushRow("tmdb:$it", false, 0, 0, 60_000, 600_000, 1L, null) }
+    private val main = NuvioProfile(1, "Principal", false)
+
+    @Test fun envioRecusadoNaoSeRepeteNaContaNovaDaNuvio() = runBlocking {
+        nuvioAnswer = { method, token ->
+            if (method == "sync_push_watch_progress" && token == "TOKEN-A") { enterNuvio("TOKEN-B", "outra@example.test"); 401 to "" } else 200 to "[]"
+        }
+        assertTrue(nuvio.pushProgress(main, rowsOut.take(1), null).isFailure)
+        assertEquals("só o pedido da conta antiga", listOf("sync_push_watch_progress" to "TOKEN-A"), nuvioCalls.toList())
+        assertEquals("TOKEN-B", nuvio.session.value?.access)
+    }
+
+    @Test fun segundoLoteNaoVaiParaAContaNovaDaNuvio() = runBlocking {
+        nuvioAnswer = { _, token -> if (token == "TOKEN-A") enterNuvio("TOKEN-B", "outra@example.test"); 200 to "[]" }
+        assertTrue(nuvio.pushProgress(main, rowsOut, null).isFailure)
+        assertEquals(listOf("TOKEN-A"), nuvioCalls.map { it.second })
+    }
+
+    @Test fun renovacaoAtrasadaNaoVoltaAContaAntigaDaNuvio() = runBlocking {
+        nuvioAnswer = { method, token ->
+            when {
+                method == "token" -> { enterNuvio("TOKEN-B", "outra@example.test"); 200 to """{"access_token":"TOKEN-A2","refresh_token":"R2","expires_in":3600}""" }
+                token == "TOKEN-A" -> 401 to ""
+                else -> 200 to "[]"
+            }
+        }
+        assertTrue(nuvio.progressRows(main).isFailure)
+        assertEquals("TOKEN-B", nuvio.session.value?.access)
+        assertEquals("outra@example.test", nuvio.session.value?.email)
+    }
+
+    @Test fun tokenVencidoAntesDaHoraRenovaUmaVezESegue() = runBlocking {
+        nuvioAnswer = { method, token ->
+            when {
+                method == "token" -> 200 to """{"access_token":"TOKEN-A2","refresh_token":"R2","expires_in":3600}"""
+                token == "TOKEN-A" -> 401 to ""
+                else -> 200 to "[]"
+            }
+        }
+        assertEquals(0, nuvio.progressRows(main).getOrThrow().size)
+        assertEquals(1, nuvioCalls.count { it.first == "token" })
+        assertEquals("TOKEN-A2", nuvio.session.value?.access)
+    }
+
+    @Test fun idZeroNaoETitulo() {
+        assertNull(ids.tmdbFor("tmdb:0", true))
+        assertEquals(7, ids.tmdbFor("tmdb:7:1:2", true))
+    }
+
+    /** Troca o cliente de rede do serviço por um servidor de mentira que recebe o caminho, o corpo e o token do pedido. */
+    private fun serve(service: Any, reply: (List<String>, JSONObject, String) -> Pair<Int, String>) {
+        val http = OkHttpClient.Builder().addInterceptor { c ->
+            val body = Buffer().also { b -> c.request().body?.writeTo(b) }.readUtf8()
+            val (code, text) = reply(c.request().url.pathSegments, JSONObject(body.ifBlank { "{}" }), c.request().header("Authorization").orEmpty().removePrefix("Bearer "))
+            Response.Builder().request(c.request()).protocol(Protocol.HTTP_1_1).code(code).message("R").body(text.toResponseBody("application/json".toMediaType())).build()
+        }.build()
+        service.javaClass.getDeclaredField("client").apply { isAccessible = true }.set(service, http)
     }
 
     private fun item(positionMs: Long): JSONObject = Instant.now().toString().let { now ->
@@ -191,6 +318,9 @@ class HistorySyncStremioTest {
     internal companion object {
         const val SERIES = 900001
         const val IMDB = "tt9000001"
+
+        fun nuvioSession(token: String, email: String): String =
+            JSONObject().put("s", "https://nuvio.test").put("k", "PUBLICA").put("a", token).put("r", "R-$token").put("x", Long.MAX_VALUE).put("e", email).toString()
         const val FOUND = """{"movie_results":[],"tv_results":[{"id":900001,"name":"Série","poster_path":"/p.jpg"}]}"""
 
         @Suppress("UNCHECKED_CAST")

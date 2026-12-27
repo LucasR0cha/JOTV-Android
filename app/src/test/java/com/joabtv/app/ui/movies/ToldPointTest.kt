@@ -24,6 +24,17 @@ import java.util.concurrent.TimeUnit
 class ToldPointTest {
     private val told = ToldPoint()
     private fun say(action: String, ms: Long, at: Long, key: String = "T1:E1") = told.news(action, key, ms, HOUR, at)
+    init { say("start", 0, at = -60_000) }
+
+    /** Fonte que abriu o arquivo e não tocou. A duração já é conhecida, e sair mandaria o ponto velho com hora nova. */
+    @Test fun semTerTocadoNaoAvisa() {
+        val quiet = ToldPoint()
+        assertFalse(quiet.news("pause", "T1:E1", 600_000, HOUR, 0))
+        assertFalse(quiet.news("stop", "T1:E1", 3_000_000, HOUR, 1_000)) // nem conta como visto
+        assertTrue(quiet.news("start", "T1:E1", 600_000, HOUR, 2_000))
+        assertTrue(quiet.news("stop", "T1:E1", 700_000, HOUR, 100_000))
+        assertFalse(quiet.news("stop", "T1:E2", 700_000, HOUR, 101_000)) // o que tocou foi o outro episódio
+    }
 
     @Test fun sairDoVideoParadoNaoRepeteOMesmoPonto() {
         assertTrue(say("pause", 600_000, at = 0))
@@ -58,6 +69,7 @@ class ToldPointTest {
 
     @Test fun outroEpisodioAvisa() {
         say("pause", 600_000, at = 0)
+        say("start", 0, at = 50_000, key = "T1:E2")
         assertTrue(say("pause", 600_000, at = 60_000, key = "T1:E2"))
     }
 

@@ -115,10 +115,12 @@ class AddonStoreViewModel @Inject constructor(
     fun install(a: CommunityAddon, url: String = a.url) {
         if (_ui.value.busy != null) return
         _ui.update { it.copy(busy = a.url, message = null) }
+        val profile = prefs.profileId.value
         viewModelScope.launch {
             val m = stremio.getManifest(url)
-            if (m == null) {
-                _ui.update { it.copy(busy = null, message = "${a.name} não respondeu. Tente de novo em instantes.") }
+            // Trocou de perfil com o manifesto a caminho. O addon era para o outro.
+            if (m == null || prefs.profileId.value != profile) {
+                _ui.update { it.copy(busy = null, message = if (m == null) "${a.name} não respondeu. Tente de novo em instantes." else "O perfil mudou. ${a.name} não foi instalado.") }
                 return@launch
             }
             val real = stremio.normalizeManifestUrl(url)

@@ -579,6 +579,23 @@ class UsenetEngineTest {
         }
     }
 
+    @Test fun `volumes com tamanho falso nao acabam com a memoria`() {
+        // Cada volume tem poucos bytes e diz ter 500 mil partes, o máximo de um arquivo só. Na soma da abertura cabem dois.
+        val arts = HashMap<String, ByteArray>()
+        fun fake(name: String, total: Long) = NzbFile(name, name, emptyList(), listOf(NzbSegment(1, 1, "$name@x"))).also {
+            arts["$name@x"] = yenc(name, total, 1, 1, 0, bytes(3))
+        }
+        val volumes = (1..4).map { fake("Filme.part$it.rar", 3L * NzbParser.MAX_SEGMENTS) }
+        val huge = fake("Enorme.mkv", Long.MAX_VALUE)
+        FakeNntp(arts).use { srv ->
+            fun reason(files: List<NzbFile>) = UsenetEngine(listOf(srv.server(connections = 2))).use { eng ->
+                assertThrows<UsenetException> { eng.open(files) }.message
+            }
+            assertEquals("Tamanho de Filme.part3.rar fora do normal", reason(volumes))
+            assertEquals("Tamanho de Enorme.mkv fora do normal", reason(listOf(huge)))
+        }
+    }
+
     @Test fun `rar 5 armazenado em 3 volumes pelo servidor`() {
         val video = bytes(40_000, seed = 3)
         val vols = rarSet("pasta/Filme.mkv", video, 3, rar5 = true)

@@ -33,6 +33,10 @@ data class DebridAccount(
     val expiresAt: Long = 0L,
 )
 
+/** A conta entra no lugar da que já existe do mesmo serviço. Sem preferida, a primeira da lista é a que vale. */
+internal fun List<DebridAccount>.with(acc: DebridAccount): List<DebridAccount> =
+    if (any { it.provider == acc.provider }) map { if (it.provider == acc.provider) acc else it } else this + acc
+
 /** Código para entrar pelo site do serviço. */
 data class DeviceCode(
     val provider: DebridProvider,
@@ -44,6 +48,8 @@ data class DeviceCode(
     val expiresAt: Long,
     /** Página curta para digitar o código à mão. */
     val manualUrl: String = verifyUrl,
+    /** Perfil que pediu o código. A conta entra nele, mesmo que outro abra antes de a pessoa confirmar no site. */
+    val profileId: String = "",
 )
 
 sealed interface DevicePoll {

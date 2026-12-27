@@ -209,12 +209,15 @@ internal class ToldPoint {
     private var key: Any? = null
     private var positionMs = 0L
     private var at = 0L
+    private var played: Any? = null
 
     /**
-     * Vale avisar? Quando vale, já anota. Nos primeiros 5 s repete, porque é esse aviso que solta a pausa que o WeTrakr ainda
-     * segura. O stop antes dos 80% é uma pausa para os serviços, e com 80% ou mais conta como visto e sempre avisa.
+     * Vale avisar? Quando vale, já anota. Antes do primeiro start nada tocou, e o aviso só daria hora nova ao ponto velho. Nos
+     * primeiros 5 s repete, porque é esse aviso que solta a pausa que o WeTrakr ainda segura. O stop antes dos 80% é uma pausa
+     * para os serviços, e com 80% ou mais conta como visto e sempre avisa.
      */
     fun news(action: String, key: Any, positionMs: Long, durationMs: Long, now: Long): Boolean {
+        if (action == "start") played = key else if (played != key) return false
         val pause = action == "pause" || (action == "stop" && positionMs < durationMs * 0.8)
         if (pause && key == this.key && kotlin.math.abs(positionMs - this.positionMs) < 1000 && now - at > 5_000) return false
         this.key = if (pause) key else null

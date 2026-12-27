@@ -109,9 +109,14 @@ object NzbParser {
 
     /** Nome do arquivo no assunto. O padrão é o nome entre aspas, por exemplo "filme.mkv" yEnc (1/50). */
     fun nameFromSubject(subject: String): String {
-        Regex("\"([^\"]+)\"").find(subject)?.let { return it.groupValues[1].trim() }
-        Regex("""([^\s"]+\.[A-Za-z0-9]{2,4})(\s|$)""").find(subject)?.let { return it.groupValues[1] }
-        return subject.trim()
+        val open = subject.indexOf('"')
+        val close = if (open < 0) -1 else subject.indexOf('"', open + 1)
+        if (close > open + 1) subject.substring(open + 1, close).trim().takeIf { it.isNotEmpty() }?.let { return it }
+        // Palavra por palavra, como nos outros motores. Expressão regular levaria minutos num assunto gigante sem espaço.
+        return subject.splitToSequence(' ', '\t', '\r', '\n').firstOrNull { w ->
+            val e = w.substringAfterLast('.', "")
+            '"' !in w && w.lastIndexOf('.') > 0 && e.length in 2..4 && e.all { it in '0'..'9' || it in 'a'..'z' || it in 'A'..'Z' }
+        } ?: subject.trim()
     }
 
     /** Arquivos que acompanham o lançamento e nunca são o vídeo. Ficam de fora sem buscar nada deles. */

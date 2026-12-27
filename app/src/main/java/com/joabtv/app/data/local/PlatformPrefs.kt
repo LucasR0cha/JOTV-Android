@@ -579,6 +579,13 @@ class PlatformPrefs @Inject constructor(
         get() = prefs.getString(sk("pref_tracker_sessions"), "{}").orEmpty()
         set(value) { prefs.edit().putString(sk("pref_tracker_sessions"), value).apply() }
 
+    fun trackerSessionsOf(profileId: String): String = prefs.getString(scopedKey("pref_tracker_sessions", profileId), "{}").orEmpty()
+
+    /** Sessão renovada de um serviço, no perfil que pediu, que pode não ser mais o aberto. [tokenKey] é a preferência do token dele. */
+    fun setTrackerSession(profileId: String, sessions: String, tokenKey: String, token: String) {
+        prefs.edit().putString(scopedKey("pref_tracker_sessions", profileId), sessions).putString(scopedKey(tokenKey, profileId), token).apply()
+    }
+
     fun historyHidden(profileId: String = _profileId.value): String =
         prefs.getString(scopedKey("history_hidden_v1", profileId), "{}").orEmpty()
 

@@ -32,6 +32,14 @@ class NewznabAndConfigTest {
 </channel>
 </rss>"""
 
+    @Test(timeout = 5_000) fun `nome do arquivo no assunto da postagem`() {
+        assertEquals("filme.mkv", NzbParser.nameFromSubject("Grupo [1/3] - \"filme.mkv\" yEnc (1/50)"))
+        assertEquals("Filme.S01E02.mkv", NzbParser.nameFromSubject("sem aspas Filme.S01E02.mkv yEnc"))
+        assertEquals("nada aqui", NzbParser.nameFromSubject(" nada aqui "))
+        val gigante = "a.".repeat(500_000)
+        assertEquals(gigante, NzbParser.nameFromSubject(gigante))
+    }
+
     @Test fun `newznab le o rss com atributos`() {
         val items = NewznabClient.parse(rss.byteInputStream(), "Idx")
         assertEquals(2, items.size)

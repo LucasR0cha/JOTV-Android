@@ -177,8 +177,10 @@ class LibraryRepository @Inject constructor(
     }
 
     /**
-     * Registra uma reproducao (upsert). [lastEpisode] ex "T1:E3" para serie, vazio p/ filme.
+     * O toque em Assistir, numa fonte ou num episódio, antes de tocar. [lastEpisode] ex "T1:E3" para serie, vazio p/ filme.
      * [lastSourceUrl] = fonte usada (p/ retomar na mesma). Preserva valores antigos quando 0/vazio.
+     * Título que já tem ponto fica como está, e quem grava o novo é o player. Com a hora do toque o ponto velho passaria por cima
+     * do que a pessoa viu depois em outro aparelho, e outro episódio herdaria o minuto do anterior.
      */
     suspend fun recordPlayback(
         item: MovieItem,
@@ -189,6 +191,7 @@ class LibraryRepository @Inject constructor(
         lastAddon: String = "",
     ) {
         val prev = movieHistoryDao.get(pid, item.tmdbId, item.type.name)
+        if (positionMs <= 0 && prev != null && prev.positionMs > 0) return
         movieHistoryDao.upsert(
             MovieHistoryEntity(
                 profileId = pid,

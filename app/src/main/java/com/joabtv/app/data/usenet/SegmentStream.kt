@@ -10,6 +10,7 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 /** Leitura com posição. Devolve quantos bytes copiou, ou -1 no fim. Bloqueia, chamar fora da thread principal. */
 interface ByteSource {
@@ -32,10 +33,17 @@ class SegmentCache(
     private val lru = LinkedHashMap<String, YEncPart>(64, 0.75f, true)
     private var used = 0L
     private val inflight = HashMap<String, Fetch>()
+    private val parts = AtomicLong()
     private val workers = threads.coerceIn(1, 64)
     private val executor = ThreadPoolExecutor(workers, workers, 0L, TimeUnit.MILLISECONDS, LinkedBlockingQueue()) { r ->
         Thread(r, "usenet-segment").apply { isDaemon = true }
     }
+
+    /**
+     * Vagas de parte pedidas por todos os arquivos desta abertura. O tamanho quem diz é o artigo, então milhares de volumes
+     * com tamanho falso acabariam com a memória. O NZB inteiro nunca passa de MAX_SEGMENTS partes de verdade.
+     */
+    internal fun reserve(count: Long): Boolean = parts.addAndGet(count) <= 2L * NzbParser.MAX_SEGMENTS
 
     private fun put(id: String, p: YEncPart) {
         if (lru.put(id, p) == null) used += p.data.size
@@ -175,7 +183,8 @@ class SegmentedFile private constructor(
             if (p.data.isEmpty()) throw UsenetException("Primeira parte de ${file.name} vazia")
             val partSize = p.data.size.toLong()
             val countL = (p.totalSize + partSize - 1) / partSize
-            if (p.totalSize <= 0 || countL > NzbParser.MAX_SEGMENTS) throw UsenetException("Tamanho de ${file.name} fora do normal")
+            // Tamanho perto do teto do Long estoura a conta e sai negativo, por isso a faixa e não só o máximo.
+            if (p.totalSize <= 0 || countL !in 1..NzbParser.MAX_SEGMENTS || !cache.reserve(countL)) throw UsenetException("Tamanho de ${file.name} fora do normal")
             val count = countL.toInt()
             val ids = arrayOfNulls<String>(count)
             file.segments.forEach { s -> if (s.number in 1..count) ids[s.number - 1] = s.messageId }

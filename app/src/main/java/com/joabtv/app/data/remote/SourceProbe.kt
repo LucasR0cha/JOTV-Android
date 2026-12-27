@@ -110,6 +110,16 @@ fun durationMismatch(runtimeMin: Int, sec: Double): Boolean {
     return abs(sec / 60 - runtimeMin) > max(7.0, runtimeMin * 0.06)
 }
 
+/**
+ * Vídeo de segundos que o debrid ou o addon manda no lugar do título (ainda baixando, sem acesso, arquivo removido). Ele não
+ * grava ponto, não conta como visto e não chega aos serviços. [savedMs] é o ponto em que a pessoa estava no título, e
+ * [runtimeMin] a duração do filme no TMDB (0 sem saber e em série).
+ */
+fun isNotice(durationMs: Long, savedMs: Long, runtimeMin: Int): Boolean {
+    val short = if (runtimeMin > 0) runtimeMin * 15_000L else 90_000L
+    return durationMs in 1L until 600_000L && (savedMs >= durationMs || durationMs < short)
+}
+
 private val LEG = Regex("legendad|\\bleg\\b|\\blegendas?\\b|\\bsub(s|bed)?\\b|\\bsubtitles?\\b", RegexOption.IGNORE_CASE)
 
 /** Idioma da fonte pelo rótulo. "dub", "leg" ou "" quando não dá pra saber. */
@@ -350,12 +360,12 @@ class SourceProber @Inject constructor() {
     private class Range(val bytes: ByteArray, val total: Long, val url: String)
 
     /** GET com Range opcional, lendo até [cap] bytes. null se o servidor não deu 200 ou 206. */
-    private fun rangeGet(url: String, range: String?, timeoutSec: Long, cap: Long, headers: Map<String, String>): Range? {
+    private fun rangeGet(url: String, range: String?, timeoutSec: Long, cap: Long, headers: Map<String, String>, home: String = url): Range? {
         val req = Request.Builder().url(url)
             .apply { playbackHeaders(headers).forEach { (key, value) -> header(key, value) } }
             .apply { if (range != null) header("Range", range) }
             .build()
-        val call = client.newBuilder().callTimeout(timeoutSec, TimeUnit.SECONDS).build().newCall(req)
+        val call = client.newBuilder().callTimeout(timeoutSec, TimeUnit.SECONDS).build().authOnlyAt(home).newCall(req)
         return call.execute().use { r ->
             if (r.code != 200 && r.code != 206) return null
             val total = Regex("/(\\d+)\\s*$").find(r.header("Content-Range").orEmpty())
@@ -375,7 +385,7 @@ class SourceProber @Inject constructor() {
         val ms = System.currentTimeMillis() - t0
         if (r == null || r.bytes.isEmpty()) return ProbeResult(false, ms, 0.0, 0)
         val text = String(r.bytes, Charsets.ISO_8859_1)
-        if (text.startsWith("#EXTM3U")) return ProbeResult(true, ms, hlsDuration(text, r.url, headers), 0)
+        if (text.startsWith("#EXTM3U")) return ProbeResult(true, ms, hlsDuration(text, r.url, headers, url), 0)
         val sec = mvhdSeconds(r.bytes)
         val h = tkhdHeight(r.bytes)
         if (sec > 0 || r.total <= 65_536) return ProbeResult(true, ms, sec, h)
@@ -387,12 +397,12 @@ class SourceProber @Inject constructor() {
     }
 
     /** Duração do HLS. Lista mestre desce um nível para a primeira variante. */
-    private fun hlsDuration(body: String, base: String, headers: Map<String, String>, depth: Int = 0): Double {
+    private fun hlsDuration(body: String, base: String, headers: Map<String, String>, home: String, depth: Int = 0): Double {
         val variant = hlsVariant(body) ?: return hlsSeconds(body)
         if (depth > 0) return 0.0
         val next = runCatching { java.net.URI(base).resolve(variant).toString() }.getOrNull() ?: return 0.0
-        val b = runCatching { rangeGet(next, null, 10, 2_000_000, headers) }.getOrNull() ?: return 0.0
-        return hlsDuration(String(b.bytes, Charsets.UTF_8), b.url, headers, depth + 1)
+        val b = runCatching { rangeGet(next, null, 10, 2_000_000, headers, home) }.getOrNull() ?: return 0.0
+        return hlsDuration(String(b.bytes, Charsets.UTF_8), b.url, headers, home, depth + 1)
     }
 
     private companion object {

@@ -217,7 +217,9 @@ internal fun parseSubs(body: String): List<SubCue> {
     val times = lines.mapIndexedNotNull { index, line -> CUE_TIME.find(line)?.let { index to it.groupValues } }
     fun ms(h: String, m: String, s: String, f: String) =
         ((h.ifBlank { "0" }.toLong() * 60 + m.toLong()) * 60 + s.toLong()) * 1000 + f.padEnd(3, '0').toLong()
-    fun plain(text: String) = text.replace(Regex("<[^>]+>|\\{[^}]*\\}"), "")
+    // Sinal aberto para no seguinte. Milhares deles sem fechar levariam minutos.
+    val marks = Regex("<[^<>]+>|\\{[^{}]*\\}")
+    fun plain(text: String) = text.replace(marks, "")
         .replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ").replace("&amp;", "&").trim()
     times.forEachIndexed { index, (line, g) ->
         val next = times.getOrNull(index + 1)?.first ?: lines.size
@@ -240,6 +242,8 @@ internal fun parseSubs(body: String): List<SubCue> {
             val values = line.substringAfter(':').split(',', limit = format.size)
             val a = values.getOrNull(startIndex)?.trim()?.let { assTime.matchEntire(it)?.groupValues }
             val b = values.getOrNull(endIndex)?.trim()?.let { assTime.matchEntire(it)?.groupValues }
+            // O código \p com número é desenho (placa de anime) e não fala.
+            if (Regex("""\\p[1-9]""").containsMatchIn(values.getOrNull(textIndex).orEmpty())) return@forEach
             val text = plain(values.getOrNull(textIndex).orEmpty().replace("\\N", "\n").replace("\\n", "\n").replace("\\h", " "))
             if (a != null && b != null && text.isNotEmpty()) {
                 val start = ms(a[1], a[2], a[3], a[4])
@@ -259,7 +263,8 @@ internal fun cueAt(cues: List<SubCue>, posMs: Long, delayMs: Long, ratio: Double
     val t = (posMs - delayMs) / ratio
     val active = cues.filter { it.start <= t && t <= it.end }
     if (active.isEmpty()) return ""
-    return active.joinToString("\n") { it.text }
+    // O ASS repete a mesma fala em camadas (sombra e brilho), e ela sai uma vez só.
+    return active.map { it.text }.distinct().joinToString("\n")
 }
 
 // ── Som de outra fonte ────────────────────────────────────────────────────────

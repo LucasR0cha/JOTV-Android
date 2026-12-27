@@ -228,6 +228,20 @@ class SourceProbeTest {
         assertEquals(0, qualityRankOf("2160 MB"))
     }
 
+    /** O vídeo de segundos que o debrid manda no lugar do título. Os números são os de tests/player-notice-ui.test.cjs. */
+    @Test fun videoDeAvisoDoDebrid() {
+        assertTrue("20 s sem saber a duração do título", isNotice(20_000, 0, 0))
+        assertTrue("20 s com ponto salvo", isNotice(20_000, 1_200_000, 0))
+        assertTrue("5 min que acabam antes do ponto salvo", isNotice(300_000, 1_200_000, 0))
+        assertTrue("5 min num filme de 100", isNotice(300_000, 0, 100))
+        assertFalse("episódio de 5 min", isNotice(300_000, 0, 0))
+        assertFalse("episódio de 5 min no meio", isNotice(300_000, 120_000, 0))
+        assertFalse("curta de 2 min com 80 s", isNotice(80_000, 0, 2))
+        assertFalse("corte de 12 min com ponto salvo depois do fim", isNotice(720_000, 1_200_000, 0))
+        assertFalse("duração que o ExoPlayer ainda não sabe", isNotice(Long.MIN_VALUE + 1, 1_200_000, 0))
+        assertFalse("sem duração", isNotice(0, 1_200_000, 0))
+    }
+
     @Test fun hdrDolbyEAtmos() {
         assertTrue(hasHdr("2160p HDR10+ DV"))
         assertTrue(hasHdr("HDR"))

@@ -2,6 +2,8 @@ package com.joabtv.app.data.remote
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
@@ -17,6 +19,21 @@ internal fun isProgressiveMediaUrl(url: String): Boolean =
 internal fun playbackHeaders(headers: Map<String, String>): Map<String, String> =
     if (headers.keys.any { it.equals("User-Agent", ignoreCase = true) }) headers
     else mapOf("User-Agent" to STREAM_UA) + headers
+
+/** O mesmo servidor, também quando ele passa de http para https. */
+private fun sameServer(to: HttpUrl, home: HttpUrl) = to.host == home.host &&
+    (if (to.scheme == home.scheme) to.port == home.port else to.isHttps && to.port == 443 && home.port == 80)
+
+/** Cliente em que a senha (Authorization) só vai ao servidor de [url]. Pedaço, chave ou lista que mora em outro não leva, como no curl. */
+internal fun Call.Factory.authOnlyAt(url: String): Call.Factory {
+    val home = url.toHttpUrlOrNull() ?: return this
+    return Call.Factory { request ->
+        newCall(
+            if (request.header("Authorization") == null || sameServer(request.url, home)) request
+            else request.newBuilder().removeHeader("Authorization").build()
+        )
+    }
+}
 
 internal val playbackRequestInterceptor = Interceptor { chain ->
     val original = chain.request()

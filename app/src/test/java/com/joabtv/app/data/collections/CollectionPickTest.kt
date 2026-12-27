@@ -1,5 +1,7 @@
 package com.joabtv.app.data.collections
 
+import com.joabtv.app.data.local.AddonEntry
+import com.joabtv.app.data.local.CachedAddon
 import com.joabtv.app.data.remote.AddonCatalog
 import com.joabtv.app.data.remote.AddonLinks
 import com.joabtv.app.data.remote.PickAddon
@@ -44,6 +46,19 @@ class CollectionPickTest {
         assertFalse(AddonLinks.sameAddonOtherToken("com.aicat.TESTE.nuvio", "com.aicat.TESTE.x.nuvio"))
         assertFalse(AddonLinks.sameAddonOtherToken("aicat.nuvio", "aicat.nuvio"))
         assertTrue(AddonLinks.sameAddonOtherToken("com.aicat.OUTRO.nuvio", "com.aicat.TESTE.nuvio"))
+    }
+
+    @Test fun `o aviso da fonte sem addon nunca mostra o id que leva o token`() {
+        val meta = mapOf(teste.base to CachedAddon("AI Lists", emptyList(), teste.manifestId))
+        val off = AddonEntry("${teste.base}/manifest.json", enabled = false)
+        assertEquals("Ligue o addon AI Lists para ver esta fonte", missingAddonText(teste.manifestId, listOf(off), meta))
+        // Sem nome guardado vale o servidor, sem usuário e senha.
+        val comSenha = AddonEntry("https://ana:segredo@binge.test/manifest.json", enabled = false, id = teste.manifestId)
+        assertEquals("Ligue o addon binge.test para ver esta fonte", missingAddonText(teste.manifestId, listOf(comSenha), emptyMap()))
+        val falta = "Instale e ligue o addon desta fonte para ver os títulos"
+        assertEquals(falta, missingAddonText(outro.manifestId, listOf(off), meta))
+        assertEquals(falta, missingAddonText(null, listOf(off), emptyMap()))
+        assertEquals(falta, missingAddonText("", listOf(off), emptyMap()))
     }
 
     @Test fun `plano B segue a ordem de prioridade`() {

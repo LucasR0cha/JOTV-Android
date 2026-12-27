@@ -128,6 +128,7 @@ class LiveTvRepository @Inject constructor(
     }
 
     private suspend fun discoverAddons(force: Boolean) = discoveryLock.withLock {
+        val key = k("sources")
         val active = platformPrefs.stremioAddonList()
         val sig = active.joinToString("|")
         if (!force && sig == addonSignature && System.currentTimeMillis() - discoveredAt < TTL) return@withLock
@@ -141,6 +142,8 @@ class LiveTvRepository @Inject constructor(
                 LiveSource(id, manifest.name, LiveSourceType.ADDON, url = url, enabled = old?.enabled ?: (id !in prefs.getStringSet(k("addon_off"), emptySet()).orEmpty()), catalogs = manifest.tvCatalogs)
             } }.awaitAll().filterNotNull()
         }
+        // Outro perfil abriu enquanto os addons respondiam. O que veio é do perfil de antes.
+        if (key != k("sources")) return@withLock
         addonSignature = sig
         discoveredAt = if (failed) System.currentTimeMillis() - TTL + 60_000 else System.currentTimeMillis()
         val current = _state.value
@@ -166,14 +169,15 @@ class LiveTvRepository @Inject constructor(
         return src
     }
 
-    /** Confere a conta no servidor antes de guardar. */
+    /** Confere a conta no servidor antes de guardar. Ela entra no perfil que pediu, mesmo que outro abra enquanto o servidor responde. */
     suspend fun addXtream(name: String, server: String, user: String, pass: String, epgUrl: String = ""): Result<LiveSource> = withContext(Dispatchers.IO) {
         val base = normalizeServer(server) ?: return@withContext Result.failure(IllegalArgumentException("Endereço do servidor inválido"))
+        val key = k("sources")
         val acc = getText("$base/player_api.php?username=${enc(user)}&password=${enc(pass)}")?.let(XtreamParser::account)
             ?: return@withContext Result.failure(IllegalStateException("Servidor não aceitou usuário e senha"))
         val src = LiveSource(newId(), name.trim().ifBlank { hostOf(base) }, LiveSourceType.XTREAM, server = base, user = user.trim(), pass = pass, epgUrl = epgUrl.trim())
-        writeSources(_state.value.sources + src)
-        _state.update { it.copy(accounts = it.accounts + (src.id to acc)) }
+        writeSources(readSources(key) + src, key)
+        if (key == k("sources")) _state.update { it.copy(accounts = it.accounts + (src.id to acc)) }
         Result.success(src)
     }
 
@@ -208,6 +212,7 @@ class LiveTvRepository @Inject constructor(
     /** Atualiza canais (e depois o guia). [force] ignora o arquivo de 12 h. */
     suspend fun refresh(force: Boolean = false) = lock.withLock {
         withContext(Dispatchers.IO) {
+            val key = k("sources")
             _state.update { it.copy(loading = true, error = null) }
             discoverAddons(force)
             val sources = _state.value.sources.filter { it.enabled }
@@ -224,7 +229,8 @@ class LiveTvRepository @Inject constructor(
                 val (chans, urls) = if (!force && fresh && cached != null && events.isNotEmpty() &&
                     System.currentTimeMillis() - (eventsAtBySource[s.id] ?: cached.third) >= EVENT_TTL) refreshEvents(s, cached, events)
                 else if (!force && fresh) cached!!.first to cached.second
-                else runCatching { fetch(s) }.getOrNull()?.also { (c, u) -> writeChannels(s.id, c, u) } ?: run {
+                // Fonte removida durante a busca não ganha o arquivo de volta, que numa conta Xtream leva a senha no endereço dos canais.
+                else runCatching { fetch(s) }.getOrNull()?.also { (c, u) -> if (readSources(key).any { it.id == s.id }) writeChannels(s.id, c, u) } ?: run {
                     errors += s.name
                     (cached?.first.orEmpty()) to (cached?.second.orEmpty())
                 }
@@ -232,13 +238,20 @@ class LiveTvRepository @Inject constructor(
                 epgUrls += urls
                 if (s.epgUrl.startsWith("http", true)) epgUrls += s.epgUrl
             }
+            // Outro perfil abriu no meio. Os canais são do perfil de antes, e o estado já é o do novo.
+            if (key != k("sources")) { _state.update { it.copy(loading = false) }; return@withContext }
+            // Vale a lista de fontes de agora. A que saiu ou foi desligada durante a busca não volta, e a que foi ligada traz o que tem salvo.
+            val got = all.groupBy { it.sourceId }
+            val shown = _state.value.sources.filter { it.enabled }.flatMap { s ->
+                if (sources.any { it.id == s.id }) got[s.id].orEmpty() else readChannels(s.id)?.first.orEmpty()
+            }
             _state.update {
                 it.copy(
-                    channels = all, loading = false,
+                    channels = shown, loading = false,
                     error = if (errors.isEmpty()) null else "Não deu para atualizar ${errors.joinToString(", ")}. Mostrando o que estava salvo.",
                 )
             }
-            refreshEpg(all, epgUrls.toList(), force)
+            refreshEpg(shown, epgUrls.toList(), force)
             // Addon com guia nativo traz a programação do dia de todos os canais em lote, em segundo plano.
             sources.filter { it.type == LiveSourceType.ADDON }.forEach { nativeGuide(it, force) }
         }
@@ -576,8 +589,8 @@ class LiveTvRepository @Inject constructor(
         }
     }.getOrNull()
 
-    private fun readSources(): List<LiveSource> = runCatching {
-        val a = JSONArray(prefs.getString(k("sources"), "[]"))
+    private fun readSources(key: String = k("sources")): List<LiveSource> = runCatching {
+        val a = JSONArray(prefs.getString(key, "[]"))
         (0 until a.length()).mapNotNull { i ->
             val o = a.optJSONObject(i) ?: return@mapNotNull null
             LiveSource(
@@ -595,7 +608,7 @@ class LiveTvRepository @Inject constructor(
         }
     }.getOrDefault(emptyList())
 
-    private fun writeSources(list: List<LiveSource>) {
+    private fun writeSources(list: List<LiveSource>, key: String = k("sources")) {
         val a = JSONArray()
         list.forEach {
             a.put(
@@ -604,8 +617,8 @@ class LiveTvRepository @Inject constructor(
                     .put("catalogs", JSONArray().apply { it.catalogs.forEach { c -> put(JSONObject().put("type", c.type).put("id", c.id).put("name", c.name).put("genres", JSONArray(c.genres)).put("required", c.genreRequired).put("skip", c.paginated).put("tags", JSONArray(c.tags)).put("date", c.date)) } })
             )
         }
-        prefs.edit().putString(k("sources"), a.toString()).apply()
-        _state.update { it.copy(sources = list) }
+        prefs.edit().putString(key, a.toString()).apply()
+        if (key == k("sources")) _state.update { it.copy(sources = list) }
     }
 
     /** [at] é a hora da leitura completa da fonte e [eventsAt] a da última atualização da grade de eventos (só addon). */
@@ -672,7 +685,8 @@ class LiveTvRepository @Inject constructor(
 
     private fun newId() = "s" + java.lang.Long.toString(System.currentTimeMillis(), 36)
 
-    private fun hostOf(url: String) = Regex("^[a-z]+://([^/:?]+)", RegexOption.IGNORE_CASE).find(url.trim())?.groupValues?.get(1) ?: "Lista"
+    // Só o servidor. O endereço pode trazer usuário e senha antes do @.
+    private fun hostOf(url: String) = Regex("^[a-z]+://(?:[^/?#]*@)?([^/:?#]+)", RegexOption.IGNORE_CASE).find(url.trim())?.groupValues?.get(1) ?: "Lista"
 
     private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
 

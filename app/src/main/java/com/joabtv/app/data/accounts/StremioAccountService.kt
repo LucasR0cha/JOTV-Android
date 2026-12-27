@@ -196,8 +196,9 @@ class StremioAccountService @Inject constructor(
         val o = call("https://api.strem.io/api/$method", body) ?: return Result.failure(IllegalStateException("Sem resposta do Stremio"))
         o.optJSONObject("error")?.let { e ->
             val msg = e.optString("message")
-            // Sessão vencida ou encerrada no site. Sai daqui também para pedir login de novo.
-            if (e.optInt("code") == 1 && method != "login") {
+            // Sessão vencida ou encerrada no site. Sai daqui também para pedir login de novo. Só vale para a sessão que levou a
+            // recusa, quem entrou em outra conta com o pedido no ar continua dentro dela.
+            if (e.optInt("code") == 1 && method != "login" && body.optString("authKey") == _session.value?.authKey) {
                 prefs.edit().remove("stremio_auth").putBoolean("stremio_lost", true).apply()
                 _lost.value = true
                 _session.value = null

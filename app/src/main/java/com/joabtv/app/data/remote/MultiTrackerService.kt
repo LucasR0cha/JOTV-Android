@@ -93,14 +93,25 @@ class MultiTrackerService @Inject constructor(private val prefs: PlatformPrefs) 
     fun savedToken(provider: TrackerProvider): String = token(provider)
     fun usesCode(provider: TrackerProvider): Boolean = credentials(provider).oauth
 
-    // [keep] mantém os outros campos da sessão (carimbos da sincronia) quando só o token foi renovado.
-    // Login novo começa do zero, porque pode ser outra conta.
-    private fun writeSession(provider: TrackerProvider, credentials: TrackerCredentials, keep: Boolean = false) {
-        val all = sessions()
-        val base = if (keep) all.optJSONObject(provider.name) ?: JSONObject() else JSONObject()
-        prefs.trackerSessions = all.put(provider.name, base.put("client_id", credentials.clientId)
-            .put("refresh_token", credentials.refresh).put("expires_at", credentials.expiresAt).put("oauth", credentials.oauth)).toString()
-        setToken(provider, credentials.token)
+    private fun JSONObject.putSession(c: TrackerCredentials) =
+        put("client_id", c.clientId).put("refresh_token", c.refresh).put("expires_at", c.expiresAt).put("oauth", c.oauth)
+
+    /**
+     * Guarda o token renovado no perfil que pediu, mesmo que outro já esteja aberto. O WeTrakr aposenta o refresh antigo em um
+     * minuto, e sem isso a conta de lá se perderia. Os outros campos da sessão (carimbos da sincronia) ficam. Conta que saiu no
+     * meio não volta, e aí devolve false.
+     */
+    private fun keepRenewed(provider: TrackerProvider, profile: String, used: String, next: TrackerCredentials): Boolean {
+        val all = runCatching { JSONObject(prefs.trackerSessionsOf(profile)) }.getOrElse { JSONObject() }
+        val session = all.optJSONObject(provider.name)?.takeIf { it.optString("refresh_token") == used } ?: return false
+        val tokenKey = when (provider) {
+            TrackerProvider.SIMKL -> "pref_simkl_token"
+            TrackerProvider.WETRAKR -> "pref_wetrakr_key"
+            TrackerProvider.PUBLICMETA -> "pref_publicmetadb_key"
+            TrackerProvider.MDBLIST -> "pref_mdblist_key"
+        }
+        prefs.setTrackerSession(profile, all.put(provider.name, session.putSession(next)).toString(), tokenKey, next.token)
+        return true
     }
 
     /** Carimbo da última sincronia completa guardado na sessão do serviço (por perfil). */
@@ -119,7 +130,9 @@ class MultiTrackerService @Inject constructor(private val prefs: PlatformPrefs) 
 
     private suspend fun save(provider: TrackerProvider, credentials: TrackerCredentials, profile: String) = sessionLock.withLock {
         check(prefs.profileId.value == profile) { "O perfil mudou. Abra a conexão novamente" }
-        writeSession(provider, credentials)
+        // Login novo começa do zero, porque pode ser outra conta.
+        prefs.trackerSessions = sessions().put(provider.name, JSONObject().putSession(credentials)).toString()
+        setToken(provider, credentials.token)
     }
 
     fun disconnect(provider: TrackerProvider) {
@@ -262,8 +275,9 @@ class MultiTrackerService @Inject constructor(private val prefs: PlatformPrefs) 
         val next = saved.copy(token = data.getString("access_token"),
             refresh = data.optString("new_refresh_token").ifBlank { data.optString("refresh_token") }.ifBlank { saved.refresh },
             expiresAt = System.currentTimeMillis() + data.optLong("expires_in", 604800) * 1000, oauth = true)
+        val kept = keepRenewed(provider, profile, saved.refresh, next)
         check(prefs.profileId.value == profile) { "O perfil mudou" }
-        writeSession(provider, next, keep = true)
+        check(kept) { "Desconectado" }
         next
     }
 

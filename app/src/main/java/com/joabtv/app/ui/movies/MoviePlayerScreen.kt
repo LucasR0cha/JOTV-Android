@@ -93,6 +93,7 @@ import com.joabtv.app.data.local.SubLangs
 import com.joabtv.app.data.remote.AdaptivePlayback
 import com.joabtv.app.data.remote.adaptivePlayback
 import com.joabtv.app.data.remote.needsAdaptiveProbe
+import com.joabtv.app.data.remote.authOnlyAt
 import com.joabtv.app.data.remote.playbackHeaders
 import com.joabtv.app.data.remote.playbackHttpClient
 import com.joabtv.app.data.remote.resolveAdaptivePlayback
@@ -111,6 +112,7 @@ import androidx.compose.runtime.snapshotFlow
 
 import com.joabtv.app.data.remote.SourceFacts
 import com.joabtv.app.data.remote.durationMismatch
+import com.joabtv.app.data.remote.isNotice
 import com.joabtv.app.data.remote.heightLabel
 import com.joabtv.app.data.remote.videoRank
 import com.joabtv.app.data.remote.langOf
@@ -141,19 +143,20 @@ private fun audioTrackLabel(group: androidx.media3.common.Tracks.Group, index: I
 }
 
 /**
- * Caminho de dados do player, com o DNS do app, os cabeçalhos da fonte e arquivos locais. [metered] põe os bytes na
- * conta da velocidade da tela. A leitura do índice de legendas (embeddedSubs) usa o mesmo caminho, fora dessa conta.
+ * Caminho de dados do player, com o DNS do app, os cabeçalhos da fonte e arquivos locais. A senha dos cabeçalhos é do servidor de
+ * [url]. [metered] põe os bytes na conta da velocidade da tela. A leitura do índice de legendas (embeddedSubs) usa o mesmo caminho,
+ * fora dessa conta.
  */
 @OptIn(UnstableApi::class)
 private fun dataSourceFactory(
-    context: android.content.Context, headers: Map<String, String> = emptyMap(), metered: Boolean = true,
+    context: android.content.Context, headers: Map<String, String> = emptyMap(), url: String = "", metered: Boolean = true,
 ): androidx.media3.datasource.DataSource.Factory {
     // O torrent local tem cliente próprio. As fontes remotas usam o DNS do app.
     val calls = object : okhttp3.Call.Factory {
         override fun newCall(request: okhttp3.Request) =
             (if (request.url.host == "127.0.0.1") localMediaClient else vodMediaClient).newCall(request)
     }
-    val http = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(calls)
+    val http = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(calls.authOnlyAt(url))
         .setDefaultRequestProperties(playbackHeaders(headers))
     if (metered) http.setTransferListener(MediaSpeed.listener)
     // DefaultDataSource delega file://, content:// e asset:// para as fontes locais.
@@ -166,10 +169,10 @@ private fun dataSourceFactory(
  */
 @OptIn(UnstableApi::class)
 private fun mediaSourceFactory(
-    context: android.content.Context, headers: Map<String, String> = emptyMap(), audioOnly: Boolean = false,
+    context: android.content.Context, headers: Map<String, String> = emptyMap(), url: String = "", audioOnly: Boolean = false,
     cache: androidx.media3.datasource.cache.Cache? = null,
 ): DefaultMediaSourceFactory {
-    val data = withPlayCache(dataSourceFactory(context, headers), cache)
+    val data = withPlayCache(dataSourceFactory(context, headers, url), cache)
     return (if (audioOnly) DefaultMediaSourceFactory(data, audioOnlyExtractors()) else DefaultMediaSourceFactory(data))
         .setLoadErrorHandlingPolicy(SilentLinkPolicy)
 }
@@ -346,7 +349,7 @@ private fun PlayerSourceEffects(s: PlayerSession) = with(s) {
     // legenda não recarrega o vídeo.
     val activeStreamHeaders = (currentSources.getOrNull(currentSourceIdx)?.takeIf { it.url == streamUrl } ?: currentSources.firstOrNull { it.url == streamUrl })?.stream?.headers.orEmpty()
     LaunchedEffect(tmdbId, curSeason, curEpisode, duration) {
-        if (duration > 0L) {
+        if (duration > 0L && !notice) {
             skipSegs = episodeVm.skipSegments(tmdbId, title, type, curSeason, curEpisode, duration.toDouble() / 1000.0)
             if (skipSegs?.postCredits?.end?.let { position < it } == true) { showNextPrompt = false; nextPromptEp = -1 }
         }
@@ -458,9 +461,9 @@ private fun PlayerSourceEffects(s: PlayerSession) = with(s) {
             val item = if (sourceCache == null) base
                 else base.buildUpon().setCustomCacheKey(com.joabtv.app.ui.common.playCacheKey(seq, target)).build()
             // Arquivo direto. O ajuste sozinho lê os horários da legenda embutida dele pelo mesmo caminho de dados.
-            if (mime == null) item.localConfiguration?.uri?.let { mainData = dataSourceFactory(context, playbackHeaders, metered = false) to it }
+            if (mime == null) item.localConfiguration?.uri?.let { mainData = dataSourceFactory(context, playbackHeaders, play, metered = false) to it }
             seekClock.reset()
-            exoPlayer.setMediaSource(mediaSourceFactory(context, playbackHeaders, cache = sourceCache).createMediaSource(item))
+            exoPlayer.setMediaSource(mediaSourceFactory(context, playbackHeaders, play, cache = sourceCache).createMediaSource(item))
             exoPlayer.prepare()
             if (!didSeek && pendingSeekMs > 0) { exoPlayer.seekTo(pendingSeekMs); didSeek = true }
             // Transmitindo: mantém o player local MUDO (o Cast recebe a fonte em efeito próprio).
@@ -485,14 +488,21 @@ private fun PlayerSourceEffects(s: PlayerSession) = with(s) {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { paused = !playWhenReady; if (playWhenReady) resumeEffects() }
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
-                if (state == Player.STATE_READY) {
+                // Um play do sistema com a fonte ainda abrindo prepara a lista vazia e também chega aqui. Isso não é fim de vídeo.
+                val ended = state == Player.STATE_ENDED && exoPlayer.mediaItemCount > 0
+                // Com o ponto salvo depois do fim do arquivo, o player acaba sem avisar que abriu.
+                val opened = !movieStarted && (state == Player.STATE_READY || ended)
+                // Lista que ainda cresce (HLS ao vivo) começa pequena, então a duração dela não prova nada.
+                if (opened) notice = !exoPlayer.isCurrentMediaItemDynamic && isNotice(exoPlayer.duration, pendingSeekMs, if (type == "SERIES") 0 else runtimeMin)
+                if (state == Player.STATE_READY || opened) {
                     duration = exoPlayer.duration.coerceAtLeast(0L); movieStarted = true
                     readyUrl = streamUrl
-                    streamUrl?.let { playedUrls += it }
+                    if (!notice) streamUrl?.let { playedUrls += it }
                     switching = false // novo episódio no ar, tira o loading da troca
                 }
-                // Um play do sistema com a fonte ainda abrindo prepara a lista vazia e também chega aqui. Isso não é fim de vídeo.
-                if (state == Player.STATE_ENDED && exoPlayer.mediaItemCount > 0) playbackEnded = true
+                // O ponto salvo é do título. No vídeo de aviso, e no que acaba antes dele, começa do zero.
+                if (opened && pendingSeekMs > 0 && (notice || (duration > 0 && pendingSeekMs >= duration))) exoPlayer.seekTo(0)
+                else if (ended) playbackEnded = true
             }
             // Linha seek do registro do PlayCache. Sai também com o cache desligado, para comparar.
             override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
@@ -641,7 +651,7 @@ private fun PlayerSourceEffects(s: PlayerSession) = with(s) {
     // Ao voltar ao título, religa o som da mesma fonte com o mesmo ajuste. As fontes podem
     // chegar aos poucos (série), por isso tenta de novo a cada lista nova.
     LaunchedEffect(readyUrl, currentSources) {
-        if (extRestored || extUrl != null || readyUrl == null || casting) return@LaunchedEffect
+        if (extRestored || extUrl != null || readyUrl == null || casting || notice) return@LaunchedEffect
         val saved = progressVm.extAudio(extKey) ?: run { extRestored = true; return@LaunchedEffect }
         val s = currentSources.firstOrNull {
             it != currentSources.getOrNull(currentSourceIdx) && extBlock(it).isEmpty() && sourceSig(it, title) == saved.sig
@@ -671,6 +681,7 @@ private fun PlayerPlaybackEffects(s: PlayerSession) = with(s) {
             position = if (p.playbackState == Player.STATE_ENDED) maxOf(p.currentPosition, duration, 1L) else p.currentPosition.coerceAtLeast(0L)
             duration = p.duration.coerceAtLeast(0L).let { if (it > 0) it else duration }
             isPlaying = p.isPlaying
+            if (notice) { delay(500); continue }
             // Pular abertura e encerramento sozinho, só em série. Cada trecho uma vez (skipCurrentSegment anota a abertura e o
             // encerramento leva ao próximo episódio). Com a tela travada ou transmitindo, fica o botão de sempre.
             if (autoSkip && type == "SERIES" && movieStarted && isPlaying && !locked && !casting) {
@@ -682,8 +693,7 @@ private fun PlayerPlaybackEffects(s: PlayerSession) = with(s) {
             // que a pessoa viu depois em outro aparelho.
             val held = !p.playWhenReady
             if (position > 0 && ((held && !wasHeld) || (sinceSave >= 10_000 && (isPlaying || held)))) {
-                val curEp = if (type == "SERIES" && curEpisode > 0) "T$curSeason:E$curEpisode" else lastEpisode
-                progressVm.save(tmdbId, type, title, posterUrl, position, duration, curEp, streamUrl ?: activeUrl, preferredAddon, stopped = held)
+                saveNow(stopped = held)
                 sinceSave = 0
             }
             wasHeld = held
@@ -721,14 +731,14 @@ private fun PlayerPlaybackEffects(s: PlayerSession) = with(s) {
     }
     // Trakt. Avisa quando começa a tocar e quando pausa, e "stop" ao sair (logo abaixo).
     LaunchedEffect(isPlaying, curSeason, curEpisode, duration > 0) {
-        progressVm.scrobble(if (isPlaying) "start" else "pause", tmdbId, type, curSeason, curEpisode, position, duration)
+        tell(if (isPlaying) "start" else "pause")
         // A cada 5 minutos tocando sem parar, salva o ponto nos serviços (pause e, 1,5 s depois, start).
         // Pausar, trocar de episódio ou sair cancela este efeito e o salvamento para junto.
         if (isPlaying && duration > 0) while (true) {
             delay(5 * 60_000L)
-            progressVm.scrobble("pause", tmdbId, type, curSeason, curEpisode, position, duration)
+            tell("pause")
             delay(1_500L)
-            progressVm.scrobble("start", tmdbId, type, curSeason, curEpisode, position, duration)
+            tell("start")
         }
     }
     // Salva ao sair da tela do player. Usa `position` (último poll do currentPlayer, já
@@ -737,10 +747,8 @@ private fun PlayerPlaybackEffects(s: PlayerSession) = with(s) {
     DisposableEffect(Unit) {
         onDispose {
             val pos = position.coerceAtLeast(0L)
-            // Salva o episódio ATUAL (após próximo/anterior), não o que abriu a tela.
-            val curEp = if (type == "SERIES" && curEpisode > 0) "T$curSeason:E$curEpisode" else lastEpisode
-            if (pos > 0) progressVm.save(tmdbId, type, title, posterUrl, pos, duration, curEp, streamUrl ?: activeUrl, preferredAddon, stopped = true)
-            progressVm.scrobble("stop", tmdbId, type, curSeason, curEpisode, pos, duration)
+            saveNow(pos, stopped = true)
+            tell("stop", pos)
             // Ao sair do player, volta ao automático (caso o usuário tenha travado paisagem).
             activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER
         }
@@ -762,8 +770,7 @@ private fun PlayerPlaybackEffects(s: PlayerSession) = with(s) {
                     wasPlayingOnStop = exoPlayer.playWhenReady
                     exoPlayer.playWhenReady = false
                     val pos = runCatching { currentPlayer().currentPosition }.getOrDefault(position).coerceAtLeast(0L)
-                    val curEp = if (type == "SERIES" && curEpisode > 0) "T$curSeason:E$curEpisode" else lastEpisode
-                    if (pos > 0) progressVm.save(tmdbId, type, title, posterUrl, pos, duration, curEp, streamUrl ?: activeUrl, preferredAddon, stopped = true)
+                    saveNow(pos, stopped = true)
                 }
                 // Só retoma sozinho se já estava tocando ao sair, e sem Cast ativo (senão duplica
                 // o áudio — a TV já está tocando e o player local tomaria o play também).
@@ -800,6 +807,7 @@ private fun PlayerPlaybackEffects(s: PlayerSession) = with(s) {
     // não avança/sai sozinho. Filme ou último episódio → salva e volta ao detalhe.
     LaunchedEffect(playbackEnded) {
         if (!playbackEnded) return@LaunchedEffect
+        if (notice) { playbackEnded = false; onBack(); return@LaunchedEffect }
         position = maxOf(position, duration, 1L)
         duration = position
         val completedEpisode = if (type == "SERIES" && curEpisode > 0) "T$curSeason:E$curEpisode" else lastEpisode
@@ -837,8 +845,9 @@ private fun PlayerPlaybackEffects(s: PlayerSession) = with(s) {
         // Nada tocou ainda (senão seria o usuário já assistindo, não abertura).
         if (didSeek || position > 0) return@LaunchedEffect
         pendingSeekMs = salvo
-        // Se o ExoPlayer já preparou a mídia, aplica na hora; senão o prepare usa o pendingSeekMs.
-        runCatching { if (streamUrl != null) { exoPlayer.seekTo(salvo); didSeek = true } }
+        // Com a mídia já no player, aplica na hora. Sem ela (debrid e Usenet demoram a abrir) o pulo se perderia, porque o
+        // setMediaSource volta ao zero, então quem aplica é a abertura da fonte, pelo pendingSeekMs.
+        runCatching { if (exoPlayer.mediaItemCount > 0 && !notice) { exoPlayer.seekTo(salvo); didSeek = true } }
     }
 
     // Erro confirmado pode avançar imediatamente. Lentidão usa a espera do perfil.
@@ -863,13 +872,22 @@ private fun PlayerPlaybackEffects(s: PlayerSession) = with(s) {
             .first { nextMovieSource() }
     }
 
-    // Vídeo carregou. (1) Filme com duração que não bate com o TMDB é outro filme de nome
-    // parecido, pula pra próxima. (2) 4 s depois, com a Melhoria de qualidade ligada (desligada de
+    // Vídeo carregou. Vídeo de aviso dá lugar à próxima fonte, inclusive à que ainda vai chegar de um addon lento.
+    // (1) Filme com duração que não bate com o TMDB é outro filme de nome parecido, pula pra próxima. (2) 4 s depois, com a Melhoria de qualidade ligada (desligada de
     // fábrica), mede até 3 fontes de arquivo direto do mesmo idioma com faixa maior e troca uma vez
     // sem perder o ponto. Fonte escolhida à mão ou fixada não troca.
     LaunchedEffect(readyUrl) {
         val u = readyUrl ?: return@LaunchedEffect
         if (u != streamUrl) return@LaunchedEffect
+        if (notice) {
+            val next = "Essa fonte era só um vídeo curto. Tentando a próxima."
+            if (!userLockedSource && nextMovieSource()) { toastMsg = next; return@LaunchedEffect }
+            toastMsg = "Esta fonte é só um vídeo curto, não o título inteiro. Escolha outra em Fontes."
+            if (userLockedSource) return@LaunchedEffect
+            snapshotFlow { Triple(currentSources, autoSwitchSources, pinnedSource) }.drop(1).first { nextMovieSource() }
+            toastMsg = next
+            return@LaunchedEffect
+        }
         val sec = exoPlayer.duration.takeIf { it > 0 }?.div(1000.0) ?: 0.0
         if (type != "SERIES" && autoSwitchSources && !userLockedSource && durationMismatch(runtimeMin, sec)) {
             wrongUrls += u
@@ -1515,8 +1533,9 @@ internal class PlayerSession(
     // Nº de temporadas (p/ oferecer "Próxima Temporada" no fim da última). 0 = desconhecido.
     var numSeasons by run { mutableIntStateOf(0) }
     val hasNextEpisode get() = type == "SERIES" && curEpisode in 1 until epTotal
-    // Tem PRÓXIMA TEMPORADA? (fim do último episódio da temporada e existe temporada seguinte).
-    val hasNextSeason get() = type == "SERIES" && numSeasons > 0 && curSeason in 1 until numSeasons
+    // Tem PRÓXIMA TEMPORADA? (fim do último episódio da temporada e existe temporada seguinte). Sem o total de
+    // episódios não dá para saber se este é o último, e aí não oferece nada.
+    val hasNextSeason get() = type == "SERIES" && epTotal > 0 && curEpisode >= epTotal && curSeason in 1 until numSeasons
     // O aviso permite avançar à mão. A contagem automática só vale depois do fim real.
     var nextPromptEp by run { mutableIntStateOf(-1) }
     var showNextPrompt by run { mutableStateOf(false) }
@@ -1547,6 +1566,8 @@ internal class PlayerSession(
     // Auto-fallback de FONTE (filme): fonte direta com erro OU que não inicia → tenta a próxima.
     var movieStarted by run { mutableStateOf(false) }
     var movieErrored by run { mutableStateOf(false) }
+    // A fonte atual é só um vídeo de aviso (ver isNotice). Nada dela entra no histórico.
+    var notice by run { mutableStateOf(false) }
     // Nenhuma fonte tocável (todas falharam/mortas) → overlay + volta ao detalhe (não trava no preto).
     var sourceFailed by run { mutableStateOf(false) }
     // Motivo que o motor NNTP deu para a fonte que falhou. Aparece no aviso de fonte indisponível e zera a cada tentativa nova.
@@ -1925,13 +1946,13 @@ internal class PlayerSession(
             }
             if (generation != extGeneration || extUrl != src.url) return@launch
             // Arquivo direto. O ajuste sozinho lê os horários da legenda embutida dele pelo mesmo caminho de dados.
-            if (resolved == null) item.localConfiguration?.uri?.let { extData = dataSourceFactory(context, headers, metered = false) to it }
+            if (resolved == null) item.localConfiguration?.uri?.let { extData = dataSourceFactory(context, headers, play, metered = false) to it }
             if (sync) startSubTry(generation, fresh = true)
             val envelope = SyncEnvelope(EXT_SYNC_FRAMES)
             val ext = ExoPlayer.Builder(context)
                 .setRenderersFactory(envelopeRenderers(context, envelope))
                 .setLoadControl(extAudioLoadControl())
-                .setMediaSourceFactory(mediaSourceFactory(context, headers, audioOnly = true)).build().apply {
+                .setMediaSourceFactory(mediaSourceFactory(context, headers, play, audioOnly = true)).build().apply {
                 // Só o som. Sem decodificar nem guardar imagem e legenda.
                 trackSelectionParameters = trackSelectionParameters.buildUpon()
                     .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_VIDEO, true)
@@ -2201,6 +2222,8 @@ internal class PlayerSession(
     var markedWatchedEp by run { mutableIntStateOf(-1) }
     fun seekBy(deltaMs: Long) {
         val p = currentPlayer()
+        // Fonte ainda abrindo, não há o que pular. O tempo inventado aqui passaria por cima do ponto salvo na saída ou na troca de fonte.
+        if (p.mediaItemCount == 0) { controlsVisible = true; return }
         val d = if (duration > 0) duration else p.duration.coerceAtLeast(0L)
         val target = (p.currentPosition + deltaMs).coerceIn(0L, if (d > 0) d else Long.MAX_VALUE)
         p.seekTo(target); position = target; controlsVisible = true
@@ -2330,14 +2353,17 @@ internal class PlayerSession(
         runCatching { act.enterPictureInPictureMode(params) }
     }
     val inPip get() = PipState.inPip.value
-    // Salva o progresso ATUAL na hora (antes de trocar fonte/episódio e ao terminar) — evita
-    // perder a posição do filme/série quando muda a fonte ou fecha.
-    fun saveNow() {
-        val pos = position.coerceAtLeast(0L)
-        if (pos > 0) {
-            val curEp = if (type == "SERIES" && curEpisode > 0) "T$curSeason:E$curEpisode" else lastEpisode
-            progressVm.save(tmdbId, type, title, posterUrl, pos, duration, curEp, streamUrl ?: activeUrl, preferredAddon)
-        }
+    // Grava o ponto do episódio ATUAL (não o que abriu a tela), no laço, na pausa, na saída e antes de trocar de fonte ou de episódio.
+    // Só vale depois que alguma fonte dele tocou. Quem desistia com a fonte carregando gravava o mesmo ponto com hora nova, por cima do
+    // que viu depois em outro aparelho, e sem duração se o arquivo nem respondeu. Transmitindo, quem toca é a TV.
+    /** Aviso aos serviços (Trakt, Simkl e outros). */
+    fun tell(action: String, pos: Long = position) {
+        if (!notice) progressVm.scrobble(action, tmdbId, type, curSeason, curEpisode, pos, duration)
+    }
+    fun saveNow(pos: Long = position, stopped: Boolean = false) {
+        if (notice || pos <= 0 || (playedUrls.isEmpty() && !casting)) return
+        val curEp = if (type == "SERIES" && curEpisode > 0) "T$curSeason:E$curEpisode" else lastEpisode
+        progressVm.save(tmdbId, type, title, posterUrl, pos, duration, curEp, streamUrl ?: activeUrl, preferredAddon, stopped)
     }
     // Troca de episódio (séries) mantendo a MESMA fonte. Recarrega a lista de fontes
     // do novo episódio e atualiza o seletor — antes ficava preso na fonte do anterior.
@@ -2345,7 +2371,8 @@ internal class PlayerSession(
     // do episódio anterior quando ela existe na lista nova; senão pega a de melhor qualidade.
     fun applyEpisodeSources(list: List<MoviePlayerSource>, idx: Int, targetEp: Int, targetSeason: Int) {
         val chosen = list.getOrNull(idx) ?: return
-        progressVm.scrobble("stop", tmdbId, type, curSeason, curEpisode, position, duration)
+        tell("stop")
+        notice = false
         position = 0L
         duration = 0L
         markedWatchedEp = -1
@@ -2381,11 +2408,7 @@ internal class PlayerSession(
     fun goToEpisode(target: Int, targetSeason: Int = curSeason) {
         if (type != "SERIES" || target < 1 || targetSeason < 1 || switching) return
         // Salva o progresso do episódio ATUAL antes de trocar (senão perde a posição ao avançar).
-        val savePos = position.coerceAtLeast(0L)
-        if (savePos > 0) {
-            val curEp = if (curEpisode > 0) "T$curSeason:E$curEpisode" else lastEpisode
-            progressVm.save(tmdbId, type, title, posterUrl, savePos, duration, curEp, streamUrl ?: activeUrl, preferredAddon)
-        }
+        saveNow()
         userLockedSource = pinnedSource // novo episódio destrava, a não ser que esteja fixada
         controlsVisible = true
         switching = true         // feedback imediato na tela
@@ -2455,13 +2478,16 @@ internal class PlayerSession(
         // Posição a manter na nova fonte. Se o player ainda NÃO tocou nada (troca automática
         // logo na abertura), currentPosition é 0 — nesse caso PRESERVA o pendingSeekMs original
         // (o "continuar assistindo"). Sem isso a troca de fonte zerava o progresso salvo.
+        // O tempo do vídeo de aviso não é o do título, então fica o ponto de antes dele.
         val live = runCatching { exoPlayer.currentPosition }.getOrDefault(0L).coerceAtLeast(0L)
-        val keep = maxOf(live, position.coerceAtLeast(0L))
+        val keep = if (notice) 0L else maxOf(live, position.coerceAtLeast(0L))
         pendingSeekMs = if (keep > 0) keep else pendingSeekMs
         didSeek = false
         movieStarted = false
         movieErrored = false
         exoPlayer.stop()
+        // Parado, o player ainda informa o tempo do aviso. Sem a mídia ele volta a zero.
+        if (notice) { notice = false; position = 0L; exoPlayer.clearMediaItems() }
         // A prévia da barra segurava uma conexão aberta no link da fonte velha até sair do player. Host que aceita
         // uma conexão por vez deixava a fonte nova em 0 KB/s, e só saindo e escolhendo pelo detalhe ela abria.
         ScrubThumbnailer.release()

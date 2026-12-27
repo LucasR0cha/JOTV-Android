@@ -17,7 +17,8 @@ class SyncIds @Inject constructor(
 ) {
     /** Id do TMDB sem rede. null enquanto não se sabe. */
     fun tmdbFor(contentId: String, series: Boolean): Int? {
-        Regex("^tmdb:(\\d+)").find(contentId)?.groupValues?.get(1)?.toIntOrNull()?.let { return it }
+        // O zero não é título nenhum. Sem o filtro todos os que chegavam com ele viravam o mesmo item.
+        Regex("^tmdb:(\\d+)").find(contentId)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it > 0 }?.let { return it }
         return store.idToTmdb(series, SyncPlan.baseId(contentId))
     }
 

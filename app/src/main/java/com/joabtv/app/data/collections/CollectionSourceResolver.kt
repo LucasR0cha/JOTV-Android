@@ -1,5 +1,7 @@
 package com.joabtv.app.data.collections
 
+import com.joabtv.app.data.local.AddonEntry
+import com.joabtv.app.data.local.CachedAddon
 import com.joabtv.app.data.local.PlatformPrefs
 import com.joabtv.app.data.remote.AddonCatalogOption
 import com.joabtv.app.data.remote.AddonLinks
@@ -19,6 +21,15 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
+
+/** Aviso da fonte sem addon ligado. O id do addon não aparece porque pode levar o token da conta. */
+internal fun missingAddonText(addonId: String?, addons: List<AddonEntry>, meta: Map<String, CachedAddon>): String {
+    val off = addons.firstOrNull { e ->
+        !e.enabled && e.id.ifBlank { meta[AddonLinks.baseOf(e.url)]?.id.orEmpty() }.let { it.isNotBlank() && it == addonId }
+    } ?: return "Instale e ligue o addon desta fonte para ver os títulos"
+    val name = meta[AddonLinks.baseOf(off.url)]?.name?.ifBlank { null } ?: AddonLinks.hostOf(off.url)
+    return "Ligue o addon $name para ver esta fonte"
+}
 
 /**
  * Carrega o conteúdo das fontes das pastas e serve o editor (catálogos dos addons, atalhos,
@@ -69,7 +80,7 @@ class CollectionSourceResolver @Inject constructor(
 
     private suspend fun loadAddon(s: CollectionSource, skip: Int, paging: CatalogPaging.Cursor): Page {
         val base = addonBase(s)
-            ?: return Page(emptyList(), null, "Instale e ligue o addon ${s.addonId} para ver esta fonte")
+            ?: return Page(emptyList(), null, missingAddonText(s.addonId, prefs.addons.value, prefs.addonMetaFlow.value))
         val type = s.type.orEmpty()
         val id = s.catalogId.orEmpty()
         // O gênero da pasta vale primeiro. Sem ele, o filtro obrigatório do catálogo pela regra do manifest (o None não vai).

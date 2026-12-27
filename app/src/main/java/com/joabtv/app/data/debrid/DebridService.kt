@@ -78,14 +78,14 @@ class DebridService @Inject constructor(
         Result.success(acc)
     }
 
-    suspend fun startDevice(provider: DebridProvider): Result<DeviceCode> = withContext(Dispatchers.IO) {
+    suspend fun startDevice(provider: DebridProvider, profileId: String = profiles.profileId.value): Result<DeviceCode> = withContext(Dispatchers.IO) {
         val d = when (provider) {
             DebridProvider.REAL_DEBRID -> rd.deviceStart()
             DebridProvider.TORBOX -> tb.deviceStart()
             DebridProvider.PREMIUMIZE -> null
         }
         if (d == null) Result.failure(IllegalStateException("${provider.label} não deu o código agora. Tente de novo ou use a chave."))
-        else Result.success(d)
+        else Result.success(d.copy(profileId = profileId))
     }
 
     /** Uma consulta. Quem chama repete no intervalo do código até sair de Pending. */
@@ -95,7 +95,7 @@ class DebridService @Inject constructor(
             DebridProvider.TORBOX -> tb.devicePoll(d)
             DebridProvider.PREMIUMIZE -> DevicePoll.Failed("Premiumize só entra com a chave")
         }
-        if (r is DevicePoll.Done) save(r.account)
+        if (r is DevicePoll.Done) save(r.account, d.profileId)
         r
     }
 
@@ -110,8 +110,9 @@ class DebridService @Inject constructor(
     fun setPreferred(p: DebridProvider) = writeSettings(_settings.value.copy(preferred = p.id))
     fun setHideUncached(on: Boolean) = writeSettings(_settings.value.copy(hideUncached = on))
 
-    private fun save(acc: DebridAccount, profileId: String = profiles.profileId.value) {
-        writeAccounts(readAccounts(profileId).filterNot { it.provider == acc.provider } + acc, profileId)
+    /** Quem chama espera a rede antes, então diz o perfil em que começou. Perfil removido no meio não ganha conta. */
+    private fun save(acc: DebridAccount, profileId: String) {
+        if (profiles.profiles.value.any { it.id == profileId }) writeAccounts(readAccounts(profileId).with(acc), profileId)
     }
 
     // ── Cache do serviço ────────────────────────────────────────────────────────
@@ -182,6 +183,7 @@ class DebridService @Inject constructor(
     }
 
     suspend fun resolve(magnet: String, season: Int = 0, episode: Int = 0): DebridResolve {
+        val profileId = profiles.profileId.value
         var a = active() ?: return DebridResolve.NoAccount
         val spec = TorrentMagnet.parse(magnet) ?: return DebridResolve.Failed("Fonte sem torrent válido")
         val key = keyOf(a, magnet, season, episode)!!
@@ -194,7 +196,11 @@ class DebridService @Inject constructor(
             result = try {
                 withContext(Dispatchers.IO) {
                     if (a.provider == DebridProvider.REAL_DEBRID && a.expiresAt > 0 && a.expiresAt - System.currentTimeMillis() < 120_000) {
-                        rd.refresh(a)?.let { save(it); a = it }
+                        rd.refresh(a)?.let { fresh ->
+                            // Quem desconectou enquanto o serviço respondia não ganha a conta de volta.
+                            if (readAccounts(profileId).any { it.provider == a.provider && it.refresh == a.refresh }) save(fresh, profileId)
+                            a = fresh
+                        }
                     }
                     // Magnet limpo (hash, trackers, nome) é o que os serviços entendem.
                     val clean = TorrentMagnet.forEngine(spec) + (spec.fileName?.let { "&dn=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: "")

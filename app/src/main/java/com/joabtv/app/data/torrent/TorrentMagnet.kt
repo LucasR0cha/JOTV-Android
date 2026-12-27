@@ -128,7 +128,8 @@ object TorrentFiles {
             if (r != null) videos.filter { r.containsMatchIn(baseName(it.path)) }.maxByOrNull { it.size }?.let { return it }
         }
         if (indexReliable) spec.fileIdx?.let { i -> files.firstOrNull { it.index == i && isVideo(it.path) }?.let { return it } }
-        if (spec.mustInclude == null && season > 0 && episode > 0) {
+        // A temporada 0 é a dos especiais (S00E05).
+        if (spec.mustInclude == null && season >= 0 && episode > 0) {
             val r = Regex(TorrentMagnet.episodePattern(season, episode))
             videos.filter { r.containsMatchIn(baseName(it.path)) }.maxByOrNull { it.size }?.let { return it }
         }

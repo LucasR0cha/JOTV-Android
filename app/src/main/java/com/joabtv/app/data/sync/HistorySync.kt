@@ -252,6 +252,17 @@ class HistorySync @Inject constructor(
 
     private fun email(a: Account) = (if (a == Account.NUVIO) nuvio.session.value?.email else stremio.session.value?.email).orEmpty()
 
+    /**
+     * Com quem a rodada fala, só na memória. O token da Nuvio gira sozinho, então vale a entrada (e-mail e hora) com o perfil
+     * dela. A chave do Stremio só muda quando entram de novo.
+     */
+    private fun owner(profile: String, a: Account): String? =
+        if (a == Account.NUVIO) nuvio.session.value?.let { "${it.email}|${nuvio.since.value}|${prefs.importLogOf(profile).pick?.index ?: 1}" }
+        else stremio.session.value?.authKey
+
+    /** A conta mudou com a rodada no meio. Não é falha, a rodada só se descarta. */
+    private class AccountChanged : Exception()
+
     private suspend fun runOnce(account: Account, force: Boolean, pull: Boolean) {
         val profile = prefs.profileId.value
         if (!connected(account) || store.enabled(profile, account.key) != true) { refreshStatus(); return }
@@ -263,8 +274,12 @@ class HistorySync @Inject constructor(
         var ok = false
         try {
             setState(account, State.RUNNING)
-            if (!guardIdentity(profile, account)) { refreshStatus(); return }
-            if (account == Account.NUVIO) runNuvio(profile, pull) else runStremio(profile, pull)
+            // Entrar em outra conta, sair dela, trocar o perfil da Nuvio ou desligar o interruptor no meio descarta a rodada.
+            // Sem isso o histórico de uma pessoa ia para a conta da outra.
+            val with = owner(profile, account)
+            if (with == null || !guardIdentity(profile, account)) { refreshStatus(); return }
+            val check = { if (owner(profile, account) != with || store.enabled(profile, account.key) != true) throw AccountChanged() }
+            if (account == Account.NUVIO) runNuvio(profile, pull, check) else runStremio(profile, pull, check)
             if (pull) lastFull[account] = now
             store.commitIds()
             store.setLastOk(profile, account.key, System.currentTimeMillis())
@@ -272,6 +287,9 @@ class HistorySync @Inject constructor(
             setState(account, State.OK)
         } catch (e: CancellationException) {
             throw e
+        } catch (e: AccountChanged) {
+            // A rodada recomeça do zero com quem estiver ligado agora (ou só atualiza o estado, se ninguém estiver).
+            again.merge(account, pull) { a, b -> a || b }
         } catch (e: Exception) {
             setState(account, State.ERROR, (e.message ?: "Falhou").take(120))
         } finally {
@@ -308,7 +326,8 @@ class HistorySync @Inject constructor(
 
     // ── Nuvio ───────────────────────────────────────────────────────────────────
 
-    private suspend fun runNuvio(profile: String, pull: Boolean) {
+    /** [check] sai da rodada quando a conta mudou. Vem depois de cada espera e antes de gravar ou enviar. */
+    private suspend fun runNuvio(profile: String, pull: Boolean, check: () -> Unit) {
         val acc = Account.NUVIO.key
         // O registro de importação lido pelo id do perfil que esta rodada atende. O ativo pode já ser outro (ver importLogOf).
         val pick = prefs.importLogOf(profile).pick
@@ -326,8 +345,10 @@ class HistorySync @Inject constructor(
             val watched = nuvio.watchedRows(prof).getOrNull()?.let { (list, complete) ->
                 list.map { it.copy(at = sight.of(it.at)) } to complete
             }
+            check()
             sight.commit()
             importer.importProgressSync(SyncPlan.latestPerTitle(rows).map { it.asProgress() }, profile)
+            check()
             val nowSnap = SyncPlan.snapshotOf(rows)
             // Título que a conta ainda tem sob outro id (o do TMDB e o do IMDb, por exemplo) não foi removido.
             val alive = nowSnap.mapNotNull { e -> ids.tmdbFor(e.contentId, e.series)?.let { e.series to it } }.toSet()
@@ -358,7 +379,7 @@ class HistorySync @Inject constructor(
                 store.setSeedSeenPending(profile, acc, false)
             }
         }
-        pushNuvio(profile, prof, snap, seenSnap)
+        pushNuvio(profile, prof, snap, seenSnap, check)
     }
 
     private fun RemoteRow.asProgress() =
@@ -404,7 +425,7 @@ class HistorySync @Inject constructor(
         store.addSeenAll(profile, acc, library.watchedRows(profile).take(2000).map { "${it.seriesTmdbId}|${it.season}|${it.episode}" }, true, at - 1, keepExisting = true)
     }
 
-    private suspend fun pushNuvio(profile: String, prof: NuvioProfile, snap: List<SnapEntry>, seenSnap: Set<String>) {
+    private suspend fun pushNuvio(profile: String, prof: NuvioProfile, snap: List<SnapEntry>, seenSnap: Set<String>, check: () -> Unit) {
         val acc = Account.NUVIO.key
         val taken = store.pending(profile, acc)
         if (taken.isEmpty) return
@@ -481,10 +502,11 @@ class HistorySync @Inject constructor(
             store.setOriginAccepted(accepted)
             if (!accepted) origin = null
         }
-        if (rows.isNotEmpty()) note(nuvio.pushProgress(prof, rows, origin))
-        if (seenOut.isNotEmpty()) note(nuvio.pushWatched(prof, seenOut, origin))
-        if (del.isNotEmpty()) note(nuvio.deleteProgress(prof, del.toList(), origin))
-        if (unseen.isNotEmpty()) note(nuvio.deleteWatched(prof, unseen, origin))
+        check()
+        if (rows.isNotEmpty()) { note(nuvio.pushProgress(prof, rows, origin)); check() }
+        if (seenOut.isNotEmpty()) { note(nuvio.pushWatched(prof, seenOut, origin)); check() }
+        if (del.isNotEmpty()) { note(nuvio.deleteProgress(prof, del.toList(), origin)); check() }
+        if (unseen.isNotEmpty()) { note(nuvio.deleteWatched(prof, unseen, origin)); check() }
         bumps.forEach { (id, type, at) -> library.bumpPlayback(id, type, profile, at) }
 
         // O retrato do remoto passa a incluir o que acabou de ser escrito (senão desmarcar logo depois não apagaria nada).
@@ -518,7 +540,7 @@ class HistorySync @Inject constructor(
 
     // ── Stremio ─────────────────────────────────────────────────────────────────
 
-    private suspend fun runStremio(profile: String, pull: Boolean) {
+    private suspend fun runStremio(profile: String, pull: Boolean, check: () -> Unit) {
         val acc = Account.STREMIO.key
         val startedAt = System.currentTimeMillis()
         val before = store.lastPull(profile, acc)
@@ -533,20 +555,22 @@ class HistorySync @Inject constructor(
             // Hora de outro aparelho com o relógio adiantado fica na hora em que foi vista (ver SyncPlan.effectiveRemote).
             val sight = store.sight(profile, acc, startedAt)
             val progress = StremioAccountService.parseLibrary(items).second.map { it.copy(watchedAt = sight.of(it.watchedAt)) }
+            check()
             sight.commit()
             importer.importProgressSync(progress, profile)
+            check()
             // Título que o TMDB não respondeu fica fora do mapa, e a próxima puxada baixa e tenta de novo.
             val lost = progress.filter { importer.unanswered(it.id, it.series) }.map { it.id }.toSet()
             if (meta != null && meta - lost != known) store.setMetaMap(profile, acc, meta - lost)
             store.setLastPull(profile, acc, startedAt)
             if (before == 0L) seed(profile, acc, startedAt)
         }
-        pushStremio(profile)
+        pushStremio(profile, check)
     }
 
     private class Want(val cid: String, val series: Boolean, val local: MovieHistoryEntity, val season: Int, val episode: Int, val real: Boolean)
 
-    private suspend fun pushStremio(profile: String) {
+    private suspend fun pushStremio(profile: String, check: () -> Unit) {
         val acc = Account.STREMIO.key
         val taken = store.pending(profile, acc)
         if (taken.progress.isEmpty() && taken.removed.isEmpty()) { store.settle(profile, acc, taken); return }
@@ -599,8 +623,10 @@ class HistorySync @Inject constructor(
             if (!SyncPlan.removalStands(curAt, removedAt)) continue
             SyncPlan.stremioCleared(cur, now)?.let { changes.put(it) }
         }
+        check()
         sight.commit()
         if (changes.length() > 0) stremio.putLibrary(changes).getOrThrow()
+        check()
         bumps.forEach { (id, type, at) -> library.bumpPlayback(id, type, profile, at) }
         store.settle(profile, acc, taken)
     }

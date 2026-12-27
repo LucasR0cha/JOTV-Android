@@ -35,6 +35,8 @@ import java.lang.reflect.Proxy
 class TrackerSyncServiceTest {
     private var tmdbDown = false
     private val pages = HashMap<String, String>()
+    /** O que a pessoa faz enquanto o servidor responde a renovação do token. */
+    private var duringRefresh = {}
     private val saved = ArrayList<WatchlistEntity>()
 
     private val prefs = PlatformPrefs(FakeContext().apply {
@@ -69,6 +71,7 @@ class TrackerSyncServiceTest {
 
     private val trackers = MultiTrackerService(prefs).also { t ->
         val http = OkHttpClient.Builder().addInterceptor { c ->
+            if (c.request().url.encodedPath == REFRESH) duringRefresh()
             val body = pages[c.request().url.encodedPath.substringAfterLast("/sync/")] ?: "[]"
             Response.Builder().request(c.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK").body(body.toResponseBody("application/json".toMediaType())).build()
         }.build()
@@ -110,6 +113,34 @@ class TrackerSyncServiceTest {
         assertNotEquals("", mark("list"))
     }
 
+    private fun expiring() {
+        prefs.trackerSessions = """{"WETRAKR":{"client_id":"app-de-teste","refresh_token":"r1","expires_at":1,"sync":{"list":"carimbo"}}}"""
+        pages[REFRESH] = """{"access_token":"novo","expires_in":604800,"new_refresh_token":"r2"}"""
+    }
+
+    @Test fun renovacaoComTrocaDePerfilNoMeioFicaNoPerfilQuePediu() = runBlocking {
+        val other = prefs.addProfile("Outro", kids = false)!!.id
+        expiring()
+        duringRefresh = { prefs.selectProfile(other) }
+        assertFalse(sync())
+        assertEquals("", prefs.wetrakrKey)
+        assertEquals("{}", prefs.trackerSessions)
+        prefs.selectProfile("main")
+        assertEquals("novo", prefs.wetrakrKey)
+        val session = org.json.JSONObject(prefs.trackerSessions).getJSONObject("WETRAKR")
+        assertEquals("r2", session.getString("refresh_token"))
+        assertEquals("app-de-teste", session.getString("client_id"))
+        assertEquals("carimbo", mark("list"))
+    }
+
+    @Test fun contaQueSaiuNoMeioDaRenovacaoNaoVolta() = runBlocking {
+        expiring()
+        duringRefresh = { duringRefresh = {}; trackers.disconnect(TrackerProvider.WETRAKR) }
+        assertFalse(sync())
+        assertEquals("", prefs.wetrakrKey)
+        assertEquals("{}", prefs.trackerSessions)
+    }
+
     private fun episode(show: Int, season: Int = 1) =
         """{"type":"episode","season_number":$season,"number":2,"show":{"title":"Série","ids":{"tmdb":$show}},$PLAYBACK}"""
 
@@ -117,6 +148,7 @@ class TrackerSyncServiceTest {
         const val KNOWN = 1
         const val OTHER = 2
         const val UNKNOWN = 404
+        const val REFRESH = "/oauth/token/refresh"
         const val AT = "2026-12-24T10:00:00Z"
         const val PLAYBACK = """"playback":{"progress_percent":24,"tracked_at":"2026-12-24T09:00:00Z"}"""
 

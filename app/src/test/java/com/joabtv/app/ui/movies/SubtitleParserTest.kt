@@ -26,6 +26,17 @@ class SubtitleParserTest {
         assertEquals("", cueAt(cues, 3500, 1000))
     }
 
+    @Test fun assSemODesenhoECamadaRepetidaUmaVezSo() {
+        val d = "Dialogue: 0,0:00:01.00,0:00:02.00,"
+        val cues = parseSubs("[Events]\nFormat: Layer, Start, End, Text\n${d}Fala\n${d}{\\blur3}Fala\n${d}Placa\n${d}{\\p1}m 0 0 l 9 9")
+        assertEquals("Fala\nPlaca", cueAt(cues, 1500, 0))
+    }
+
+    @Test(timeout = 5_000) fun sinalQueAbreENaoFechaNaoPrendeATela() {
+        for (open in listOf("<b", "{\\")) assertEquals(1, parseSubs("1\n00:00:01,000 --> 00:00:02,000\n" + open.repeat(200_000)).size)
+        assertEquals("a < b", parseSubs("1\n00:00:01,000 --> 00:00:02,000\n<i>a < b</i>").single().text)
+    }
+
     @Test fun erroHtmlENenhumTrechoValidoNaoViraramLegenda() {
         assertTrue(parseSubs("<html>Forbidden</html>").isEmpty())
         assertTrue(parseSubs("1\n00:00:03,000 --> 00:00:02,000\nInválida").isEmpty())
